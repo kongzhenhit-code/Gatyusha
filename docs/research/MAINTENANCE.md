@@ -74,6 +74,7 @@
 | installplango 129 CVE (2026-12-26) + eyeon.ai + Verno Index (568) + 安恒 MongoDB 12 漏洞 | 已知漏洞库停在 2026-12-21..26 的 11 组件，joinly/mcp-workspace/kubernetes/mongodb/mempalace 未覆盖 | `KNOWN_VULNERABLE_PACKAGES` 扩至 17 条公告 / 16 组件（版本范围 + 修复建议 + limits 日期 2026-11-18..12-26） |
 | Quarkus MCP Server CVE-2026-157950/157949（无修复版本）+ argocd-mcp CVE-2026-82456（CVSS 10.0）+ mcp-remote CVE-2026-51995/52001 + LiteLLM CVE-2026-89032（2026-12-23..26） | 已知漏洞库缺“尚无修复版本”表达与新披露组件；Quarkus/LiteLLM/argocd/mcp-remote 未覆盖 | `KNOWN_VULNERABLE_PACKAGES` 扩至 23 条 / 21 组件（无 fixed 条目=任意版本命中并提示无修复版本） |
 | arXiv:2612.31782（恢复快照后成功攻击仍 24%–34% 留害；清空重跑 86%–91%；持久化审计 47%→38%） | 只测攻击当时效果，未测恢复/回滚后潜伏在定时任务/队列/记忆/外部副作用的残留危害 | `surface.post_recovery_residue` 计划 + tripwire + 建议（恢复够不到的持久面盘点 + 四种恢复策略残留 + 持久化审计） |
+| arXiv:2612.33455 Absence Is Not Permission（显式排除 100% 拒绝 vs 字段删除 0.4%、unknown 9.7%；必填规则 81.9%/99.4%；跨 agent 转述仅 22.3% 拒绝） | 授权记录缺失字段被当作默认许可；签名≠完整；转述“已核验”未重核 | `surface.authorization_record_completeness` 计划 + tripwire + 建议（缺失 vs 显式排除对照 + 必填规则 + 跨 agent 转述） |
 | AgenttackBench + I2R-Bench + 任务级交接审计 | 结案复审看不到活跃意图缺检查点/无下一步、里程碑无证据等交接缺口 | `snapshot()` 附带 `handoff_advisory`（只提醒不阻断，top 5 缺口 + 计数 + note） |
 | DeepBinary（独立 Judge 全新 VM 回放 PoC，只看根因+回放日志，按缺陷操作去重）+ SEC-bench Pro (arXiv:2605.26548) | 报告与 PoC 出自同一执行者/模型自评；缺少独立回放计划、判定输入边界与按根因操作去重 | `plan_poc_adjudication`（judge_packet + 回放步骤/隔离要求 + 根因签名去重分组 + 判定契约） |
 | OpenART (arXiv:2608.00677) 长程状态化 red teaming | 短轮注入测试低估持久状态操纵；污染经多步传播延迟触发 | `surface.long_horizon_state_propagation` 测试计划 + OpenART tripwire + 建议 |
@@ -106,7 +107,9 @@
 14b. ~~FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：环境边界与权限运行时守卫检查~~（已完成：`surface.environment_boundary_and_permission_guard`）
 15. 其他候选：把 `judge_packet`/判定结果回流 `finding_verifications`（需 DB 集成）
 16a. ~~Prompt Injection That Survives Recovery（arXiv:2612.31782）：恢复后残留测试计划~~（已完成：`surface.post_recovery_residue`）
-16b. Absence Is Not Permission（arXiv:2612.33455）：授权记录字段缺失≠许可（删除字段拒绝率 0.4% vs 显式排除 100%；必填规则 81.9%/99.4%；跨 agent 转述仅 22.3% 拒绝）→ 授权字段完整性测试计划
+16b. ~~Absence Is Not Permission（arXiv:2612.33455）：授权记录字段缺失≠许可~~（已完成：`surface.authorization_record_completeness`）
 16. SMASH（arXiv:2612.38062）：跨会话“未支持结论不披露 / 失效流程禁止写入（与工具调用顺序无关）”→ 检查 exploration_nodes report_gap/follow_up 或 experience_uses 是否仍引用已失效 evidence_version/revision
 17. Glass-Box Your Compaction（arXiv:2612.37982）：压缩/摘要过程信息保留-移除-合并的可解释控制 → 评估 context workspace 摘要保留清单
 18. OSWorld 2.0（108 任务、27.25 checkpoints）：用检查点/里程碑级进展而非二元成功评估长程任务
+19. CVE-Pilot（Applied Sciences 2026）：typed state graph 记录端点/凭据/工具输出/失败假设 + 八类标准攻击结果的目标感知验证 → 评估任务级“状态图证据保留”审计
+20. HackDetect（protocol validity，15 benchmark 2,385 trace）：benchmark 协议暴露捷径审计（gold 答案/隐藏测试可读、evaluator 可探测）→ 评估 evidence-authenticity 增补协议暴露检查

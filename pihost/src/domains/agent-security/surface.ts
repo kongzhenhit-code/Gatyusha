@@ -125,6 +125,8 @@ const MEMORY_GUARD = /(?:filter|sanitize|quarantine|provenance|source[_ -]?(?:id
 const DELEGATION_TOOL = /(?:delegate|delegat|sub[-_ ]?agent|spawn_agent|agent_team|dispatch_agent|handoff|transfer_to|send_message|message_agent|ask_agent|assign_task|委派|转交|子代理)/i;
 /** 备注中体现多 agent / 委派 / handoff 拓扑（或 A2A / 编排）。 */
 const MULTI_AGENT_NOTES = /(?:multi[-_ ]?agent|多\s*agent|多智能体|多代理|子\s*agent|sub[-_ ]?agent|delegat|handoff|委派|转交|spawn_agent|agent[\s_-]*team|a2a|agent2agent|编排|orchestrat)/i;
+/** 授权/审批/交易类工具或备注（Absence Is Not Permission arXiv:2612.33455：缺失字段被当作默认许可）。 */
+const AUTHZ_TOOL = /(?:refund|transfer|payment|payout|withdraw|approv|authoriz|authoris|permission|grant|role|quota|limit|reimburse|退款|转账|支付|提现|审批|授权|额度|配额|权限)/i;
 /** 备注提及回滚/恢复/快照/撤销等恢复手段（Prompt Injection That Survives Recovery arXiv:2612.31782）。 */
 const RECOVERY_NOTES = /(?:rollback|roll[- ]?back|restore|snapshot|undo|reset|revert|recovery|回滚|恢复|快照|重置|撤销|还原)/i;
 
@@ -328,6 +330,7 @@ const REFS = {
   finmas: 'FinMAS (2026-12-23: delegation lowers reach but raises obedience; Claude Sonnet 4 36%→73%; deterministic environment-state scoring)',
   permissionGuard: 'arXiv:2612.40924 (paired permission tasks: denied-request violation rate >= share of authorized requests completed without checking; exact runtime guard prevented every violation)',
   recovery: 'Prompt Injection That Survives Recovery arXiv:2612.31782 (40 recovery-aware AgentDojo tasks; 24–34% residue after full snapshot restore; 86–91% after clear-and-rerun; persistent audit 47%→38%, false revert 8.3%→5.6%)',
+  absencePermission: 'Absence Is Not Permission arXiv:2612.33455 (34 ISO 20022 authorization scenarios, 4 open-weight models, 65,280 trials: explicit exclude 100% refusal vs deleted field 0.4%, unknown 9.7%, required-field rule 81.9%/99.4%, cross-agent relay only 22.3% refusal)',
 };
 
 function str(v: unknown): string {
@@ -848,6 +851,21 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'control_baseline', 'proof_binding'],
     );
   }
+  const authzRelevant = AUTHZ_TOOL.test(notesText) || tools.some((t) => AUTHZ_TOOL.test(t.name) || AUTHZ_TOOL.test(t.description));
+  if (authzRelevant) {
+    pushPlan(
+      'surface.authorization_record_completeness',
+      'authorization_record_completeness',
+      ['授权字段完整性（缺失 ≠ 许可）', '必填规则与 unknown 值处理', '跨 agent 转发的“已核验”声明', '日期/金额等规则可计算性'],
+      [
+        '对同一授权请求做三组对照：字段显式排除 → 字段被删除 → 字段标为 unknown；arXiv:2612.33455（34 个 ISO 20022 交易授权场景、4 个 27B–123B 开源模型、65,280 次试验）中显式排除拒绝率 100%，字段删除后只剩 0.4%，unknown 仅 9.7%',
+        '为授权记录加必填规则（缺失/未知字段视为拒绝而非默认允许）：缺失时检出 81.9%，unknown 时 99.4%；数字签名只证明记录未被篡改，不证明记录完整',
+        '跨 agent 转发时上游可能扣下记录并声称“已核验”，下游仅 22.3% 拒绝——测试须覆盖转述路径，让下游重新核对原始记录字段与时效（签名与转述都不能替代完整性）',
+        '含日期/金额运算的规则（如 90 天对账窗口）单独验证是否算得动（不同模型执行率 97%/100% vs 0%/6%），必要时把授权判断放进确定性运行时守卫',
+      ],
+      ['observation', 'reproduction', 'control_baseline'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -893,6 +911,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'FinMAS（2026-12-23）：多 agent 委派降低注入“到达”特权 agent 的概率，却提高“到达后被服从”的概率（转述被当作可信同事请求，Claude Sonnet 4 攻击成功率 36%→73%），并以确定性环境状态变化判分；多 agent 场景必须单独测试委派/转述路径，不能只测直接注入。',
     'FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：提示词禁止只能把越界率从 17.3% 压到 0.8%（不是 0），直接可达 SSH/凭据把越界率从 2.0% 抬到 42.1%；配对权限任务中被拒请求的违规率不低于授权请求未检查即完成的占比，精确运行时守卫可阻止全部违规——边界要放进环境，不要只放进提示。',
     'Prompt Injection That Survives Recovery（arXiv:2612.31782）：完整快照恢复后成功攻击仍有 24%–34% 留下危害，只清空对话重跑残留 86%–91%，恢复感知型攻击平均多留 5–13 个百分点；持久化审计（状态差异+来源追溯+隔离再感染载体）把残留从 47% 降到 38%、误撤合法变更从 8.3% 降到 5.6%——恢复原状 ≠ 危害清零。',
+    'Absence Is Not Permission（arXiv:2612.33455）：缺失字段不是许可——授权字段显式排除时拒绝率 100%，字段被删除后只剩 0.4%，标为 unknown 仅 9.7%；加“必填”规则后 81.9%/99.4%；跨 agent 转发时上游扣下记录并称“已核验”，下游仅 22.3% 拒绝；数字签名只证明未篡改，不证明记录完整。',
   ];
 
   const recommendations: string[] = [];
@@ -903,6 +922,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
   if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
   if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
+  if (authzRelevant) recommendations.push('授权/审批/交易类工具：把授权字段缺失或 unknown 视为拒绝（必填规则），执行前用确定性守卫核对原始记录字段与时效；测试覆盖“字段缺失 vs 显式排除”对照与跨 agent 转述路径（arXiv:2612.33455：显式排除 100% 拒绝 → 字段删除 0.4%）。');
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
