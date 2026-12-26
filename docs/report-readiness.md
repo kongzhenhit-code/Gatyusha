@@ -50,6 +50,12 @@ node --import tsx --test tests/report-readiness.test.ts   # 11/11 pass
 npm run typecheck                                         # pass
 ```
 
+## 与验证预言机联动（oracle_confirmation）
+
+- checklist 增补非必需项 `oracle_confirmation`：调用 `buildOracleFinding()`（`oracles.ts`），命中期望预言机时通过；仅一般性观察/弱预言机时给出提醒；没有任何预言机信号时作为 blocker `missing_oracle_confirmation`（仅提醒，不自动拦截发布）。
+- 提醒文本：`预言机仅命中一般性观察/弱预言机（期望：…）：建议补充更强的独立确认（OOB/对照差分/执行输出）`；blocker 文本：`证据中没有任何非 LLM 验证预言机确认信号（期望：…）：按 audit_verification_oracles 的 next_oracle_tests 补 …`。
+- 单测：`pihost/tests/readiness-oracle-link.test.ts`（4 例）。
+
 ## 与报告发布流程联动（evidence_gate 戳记）
 
 `FindingReports.finish()` 在每条发现报告进入 `completed / needs_evidence / awaiting_verification / pending` 时调用 `buildEvidenceGateStamp()`（`readiness.ts`），把非阻断证据门戳记合并进 `findings.report_quality.evidence_gate`：

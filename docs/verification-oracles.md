@@ -51,6 +51,10 @@
 - `next_oracle_tests[]`：按 `oracle_gap` 给出最多 3 条最小验证建议（OOB/时间/差分/执行输出等）
 - 报告级：`summary`（confirmed / weak / missing 计数、`by_category`、`oracle_usage`、截断）、`excluded[]`（pending / in_progress / false_positive / duplicate / ignored）、`recommendations[]`、`limits[]`
 
+## 与证据门联动
+
+`audit_report_readiness` / `report-jobs` 的 `evidence_gate` 已接入本模块：`oracle_missing` → 证据门 blocker `missing_oracle_confirmation`（仅提醒），`oracle_weak` → 提醒补强确认；`/publish` 前可用 `summarize_task_audits` 查看聚合后的 `oracle_missing`/`oracle_weak` 数量。
+
 ## 接入
 
 - 模块：`pihost/src/domains/findings/oracles.ts`

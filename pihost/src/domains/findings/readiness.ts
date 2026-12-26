@@ -21,6 +21,7 @@
 import type {EvidenceBindingInput} from './evidence-audit.ts';
 import {buildMaturityFinding, type MaturityFindingResult} from './maturity.ts';
 import {buildRemediationFinding, type RemediationFindingResult, type RemediationRetestInput} from './remediation.ts';
+import {buildOracleFinding, type OracleFindingResult} from './oracles.ts';
 
 export interface ReadinessFindingInput {
   finding_id: number | string;
@@ -42,7 +43,7 @@ export type ReadinessGate = 'clear' | 'review_recommended' | 'hold';
 export type ReadinessDecision = 'publish' | 'publish_with_caveats' | 'hold';
 
 export interface ReadinessCheck {
-  id: 'observation' | 'reproduction' | 'control_baseline' | 'independent_verified' | 'report_written' | 'remediation_clear';
+  id: 'observation' | 'reproduction' | 'control_baseline' | 'independent_verified' | 'report_written' | 'remediation_clear' | 'oracle_confirmation';
   label: string;
   required: boolean;
   passed: boolean;
@@ -195,6 +196,19 @@ export function evaluateFindingReadiness(input: ReadinessFindingInput): {
     retests: input.retests,
   });
   const remediation: RemediationFindingResult | null = remediationBuilt.result;
+  const oracle: OracleFindingResult | null = buildOracleFinding({
+    finding_id: id,
+    vulnclass: input.vulnclass,
+    name: input.name,
+    summary: input.summary,
+    evidence: input.evidence,
+    severity: input.severity,
+    status: input.status,
+    verification_status: input.verification_status,
+    report: input.report,
+    report_quality: input.report_quality,
+    bindings: input.bindings,
+  }).result;
 
   const reportText = str(input.report);
   const reportStatus = str(input.report_status) || 'basic';
@@ -223,6 +237,19 @@ export function evaluateFindingReadiness(input: ReadinessFindingInput): {
       required: false,
       passed: remediation ? remediation.verdict === 'root_cause_verified' : true,
       detail: remediation ? `${remediation.verdict}${remediation.indicators.workaround.length ? '（存在缓解/绕行指标）' : ''}` : '不适用',
+    },
+    {
+      id: 'oracle_confirmation',
+      label: '非 LLM 验证预言机确认（OOB/时间/错误签名/反射/状态变化/执行输出/对照差分等）',
+      required: false,
+      passed: oracle?.verdict === 'oracle_confirmed',
+      detail: oracle
+        ? oracle.verdict === 'oracle_confirmed'
+          ? `已命中预言机：${oracle.oracles_present.join('、') || '（对照差分/绑定）'}`
+          : oracle.verdict === 'oracle_weak'
+            ? `仅有一般性观察/弱预言机（期望：${oracle.expected_oracles.slice(0, 3).join('/')}）`
+            : `没有任何非 LLM 预言机确认信号（期望：${oracle.expected_oracles.slice(0, 3).join('/')}）`
+        : '不适用',
     },
   ];
 
@@ -256,6 +283,9 @@ export function evaluateFindingReadiness(input: ReadinessFindingInput): {
   if (remediation && (remediation.verdict === 'claim_conflict' || remediation.verdict === 'mitigation_only_risk')) {
     pushBlocker('remediation_red_flag', `修复/结案声明存在风险（${remediation.verdict}）：${remediation.cautions[0] ?? '请核对根因修复证据'}`);
   }
+  if (oracle && oracle.verdict === 'oracle_missing') {
+    pushBlocker('missing_oracle_confirmation', `证据中没有任何非 LLM 验证预言机确认信号（期望：${oracle.expected_oracles.slice(0, 3).join('/')}）：按 audit_verification_oracles 的 next_oracle_tests 补 OOB/时间/错误签名/反射/状态变化/执行输出/对照差分之一`);
+  }
 
   const reminders: string[] = [];
   if (maturity.evidence_verdict === 'partial') reminders.push('证据判定为 partial：补充缺失检查项可提升可信度');
@@ -266,6 +296,7 @@ export function evaluateFindingReadiness(input: ReadinessFindingInput): {
   if (remediation && remediation.indicators.single_path_replay) reminders.push('修复复测疑似仅重放原 PoC/同一路径：建议不同路径/变体复测');
   if (remediation && remediation.verdict === 'root_cause_verified' && remediation.indicators.workaround.length > 0) reminders.push('修复声明同时包含缓解措施：确认根因修复是主要生效机制');
   if (reportStatus !== 'completed' && reportCheck.present) reminders.push(`report_status=${reportStatus}（非 completed）：确认报告版本与当前证据版本一致`);
+  if (oracle && oracle.verdict === 'oracle_weak') reminders.push(`预言机仅命中一般性观察/弱预言机（期望：${oracle.expected_oracles.slice(0, 3).join('/')}）：建议补充更强的独立确认（OOB/对照差分/执行输出）`);
 
   const decision: ReadinessDecision = blockers.length > 0 ? 'hold' : reminders.length > 0 ? 'publish_with_caveats' : 'publish';
 
