@@ -713,7 +713,7 @@ export class TaskEngine {
       if(!task||!spec||!profile||ctl.signal.aborted||this.closing)return false;
       const canExecute=async()=>!ctl.signal.aborted&&!this.closing&&!this.isDeleting(taskId)&&!!(await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL AND status IN ('created','running','paused')",[taskId])).rowCount;
       const ctx={businessKind:'planner',businessId:'task-'+taskId+'-final',agentKey:'planner',taskId,signal:ctl.signal,canExecute};
-      const tools=await assembleTools(this.pool,['graph_overview','list_facts','node_detail','list_goals','prove_goal','resolve_goal','expand_digest',...TRACE_TOOLS.planner,'list_findings','list_finding_families','audit_finding_evidence','report_finding'],ctx,await this.gateOptions());
+      const tools=await assembleTools(this.pool,['graph_overview','audit_task_progress','list_facts','node_detail','list_goals','prove_goal','resolve_goal','expand_digest',...TRACE_TOOLS.planner,'list_findings','list_finding_families','audit_finding_evidence','report_finding'],ctx,await this.gateOptions());
       const row=(await this.pool.query("SELECT task_timeout_wrapup_prompt,task_timeout_wrapup_max_turns FROM agents WHERE key='planner'")).rows[0];
       const finalPrompt=goTrim(String(row?.task_timeout_wrapup_prompt??''))?row.task_timeout_wrapup_prompt:promptDefaults.wrapup.planner!.task_timeout;
       await this.graph.ensure(taskId);

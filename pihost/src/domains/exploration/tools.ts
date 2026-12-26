@@ -7,12 +7,13 @@ import type {Pool} from 'pg';
 import {registerTool,type ToolContext,type ToolSchema} from '../tools/gate.ts';
 import {ExplorationService,type GraphPayload} from './service.ts';
 import {PlannerReads} from './planner-reads.ts';
+import {buildTaskProgressReport,type ProgressNodeInput} from './progress.ts';
 const str={type:'string'},integer={type:'integer'},id={anyOf:[{type:'integer'},{type:'string',pattern:'^[0-9]+$'}]},idArray={type:'array',items:integer};
 const obj=(properties:Record<string,unknown>,required:string[]=[])=>({type:'object',properties,...(required.length?{required}:{})});
 export const GRAPH_TOOLS={
-  planner:['graph_overview','list_facts','node_detail','read_nodes','list_goals','record_hypothesis','list_hypotheses','dispatch_hypothesis','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','confirm_completion_review','prove_goal','resolve_goal','goal_met','finish_discovery','expand_digest'],
-  worker:['record_fact','node_detail','record_hypothesis','list_hypotheses','submit_hypothesis_result','resolve_follow_up'],
-  mainagent:['graph_overview','list_facts','node_detail','add_hint','record_hypothesis','list_hypotheses','dispatch_hypothesis','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','set_goals','set_constraints','record_fact','resolve_goal','expand_digest'],
+  planner:['graph_overview','audit_task_progress','list_facts','node_detail','read_nodes','list_goals','record_hypothesis','list_hypotheses','dispatch_hypothesis','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','confirm_completion_review','prove_goal','resolve_goal','goal_met','finish_discovery','expand_digest'],
+  worker:['audit_task_progress','record_fact','node_detail','record_hypothesis','list_hypotheses','submit_hypothesis_result','resolve_follow_up'],
+  mainagent:['graph_overview','audit_task_progress','list_facts','node_detail','add_hint','record_hypothesis','list_hypotheses','dispatch_hypothesis','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','set_goals','set_constraints','record_fact','resolve_goal','expand_digest'],
   goals:['set_goals','set_constraints'],
 };
 export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(taskId:number)=>void,revive?:(taskId:number)=>Promise<void>,completed?:(taskId:number)=>void):void{
@@ -92,6 +93,18 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
   });
   add('finish_discovery','持续挖掘任务确无可执行新方向时提交覆盖审查；未完成意图须逐项在dispositions说明放弃理由，pending和dispatched问题必须先以证据解决。',obj({reason:str,evidence_ids:idArray,dispositions:{type:'array',items:obj({intent_id:integer,action:{type:'string',enum:['abandon']},reason:str},['intent_id','action','reason'])},coverage:{type:'array',items:obj({area:str,outcome:{type:'string',enum:['tested','blocked','not_applicable']},reason:str},['area','outcome','reason'])}},['reason','evidence_ids','coverage']),async(p,ctx)=>{await requestDiscoveryFinish(pool,task(ctx),String(p.reason??''),p.evidence_ids as number[],p.coverage,p.dispositions as import('../tasks/completion-review.ts').CompletionDisposition[]|undefined);notify(task(ctx));return '覆盖审查已提交；宿主将在本轮成功完成并核对知识审阅后判定结束。';});
   add('graph_overview','任务目标、提示、开放/执行中意图、结论和血缘概览。',obj({}),async(_p,c)=>graph.overview(task(c)));
+  add('audit_task_progress','只读：基于探索图的时间戳与状态评估本任务当前进展/停滞风险：最近一次新事实或发现距今多久、连续多少个意图结束却无新证据、运行/排队/暂停意图、目标与未复核漏洞；给出 posture（advancing/slow/stalled/needs_planning/converging/closed）、告警（停滞窗口、无产出意图连击、提前宣布完成风险、未复核漏洞等）与下一步建议。不修改任何状态，不代替结案复审。',obj({}),async(_p,c)=>{
+    const taskId=task(c);
+    const t=(await pool.query('SELECT id,status,execution_mode,created_at,updated_at FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];
+    if(!t)throw new Error('任务不存在');
+    const nodes=(await pool.query(`SELECT n.id,n.kind,n.state,n.created_at,n.updated_at,n.completed_at,
+      CASE WHEN n.kind IN ('fact','finding') THEN n.payload->>'summary' ELSE NULL END AS summary,
+      f.status AS finding_status,f.verification_status
+      FROM exploration_nodes n LEFT JOIN findings f ON f.node_id=n.id
+      WHERE n.exploration_id=$1 AND n.assessment_state='active' ORDER BY n.id`,[t.exploration_id])).rows as ProgressNodeInput[];
+    return buildTaskProgressReport({task:t,nodes});
+  });
+
   add('list_goals','列本任务目标节点与 open/met 状态。',obj({}),async(_p,c)=>graph.nodes(task(c),'goal'));
   const conditionalRead={known_version:{type:'string',description:'上次返回的read_version或read_nodes单项version；仅正文仍在当前模型上下文且实际数据、来源和关系未变化时可省略重复正文。'},force_full:{type:'boolean',description:'始终返回完整正文，不使用条件省略。'}};
   add('list_facts','分页列本任务及直接关联任务事实，返回 facts/total/has_more/next_before。Planner可用known_version条件读取；unchanged=true仅省略当前上下文已有的本页正文，分页和未读内容仍需核对。',obj({limit:integer,before:integer,q:str,...conditionalRead}),async(p,c)=>c.agentKey==='planner'&&c.plannerReads?plannerReads.facts(task(c),p,c.plannerReads):graph.facts(task(c),p));
