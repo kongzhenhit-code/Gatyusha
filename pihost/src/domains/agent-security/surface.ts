@@ -267,6 +267,48 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     maxInclusive: '3.12.0',
     fix: '升级到 3.12.0 之后的修复版本；回环 MCP 端口强制 bearer token，并校验请求来源。',
   },
+  {
+    pkg: 'quarkus-mcp-server-http',
+    cve: 'CVE-2026-157950',
+    title: '通知流劫持：瞬时通知连接使用可预测顺序 ID 且未校验归属，已认证对端可读/注入/终止他人通知流（CWE-340，CVSS 8.8）',
+    fix: '截至 2026-12-26 上游无修复版本（3.0.0.Beta1 仍受影响；Red Hat Apicurio Registry 3 受影响）：在远程 MCP 端点前加认证反向代理/网关，把会话与通知标识绑定到调用者身份并校验 Origin，限制出口与连接器令牌权限，关注 RHBZ#2605087 与上游新版本。',
+  },
+  {
+    pkg: 'quarkus-mcp-server-core',
+    cve: 'CVE-2026-157949',
+    title: '共享请求跟踪器使用可预测 ID 且缺少来源校验：受害者在途调用时可被其他客户端伪造工具执行/sampling 回复（CWE-346，CVSS 6.5）',
+    fix: '截至 2026-12-26 上游无修复版本（3.0.0.Beta1 仍受影响）：网关层绑定会话与来源并拒绝不匹配的回复；跟踪 RHBZ#2605085 与上游新版本。',
+  },
+  {
+    pkg: 'argocd-mcp',
+    cve: 'CVE-2026-82456',
+    title: '未认证 MCP HTTP 监听全部接口：可完成 MCP 握手并以操作者存储的 Argo CD API token 枚举/调用全部工具面（CVSS 10.0）',
+    fixed: '0.9.0',
+    fix: '升级到 >= 0.9.0 并设置 MCP_AUTH_TOKEN；保持 --bind-address 127.0.0.1，不要用 --allow-unauthenticated 恢复宽绑定。',
+  },
+  {
+    pkg: 'mcp-remote',
+    cve: 'CVE-2026-51995',
+    title: 'OAuth authorization-server metadata 处理可被用于盲 SSRF（0.1.32–0.1.38）',
+    min: '0.1.32',
+    maxInclusive: '0.1.38',
+    fix: '升级到 0.1.38 之后的已修复版本（关注 GHSA）；对 OAuth 元数据与回调端点做出口白名单并禁止访问元数据/回环地址。',
+  },
+  {
+    pkg: 'mcp-remote',
+    cve: 'CVE-2026-52001',
+    title: 'SSE 传输 eventSourceInit 的 bearer token 来源绑定有效性缺陷（0.1.18–0.1.38）',
+    min: '0.1.18',
+    maxInclusive: '0.1.38',
+    fix: '升级到 0.1.38 之后的已修复版本；为远程 SSE 端点强制 HTTPS 与来源校验，不要把长期 bearer token 交给不可信来源。',
+  },
+  {
+    pkg: 'litellm',
+    cve: 'CVE-2026-89032',
+    title: '语义缓存跨租户泄露：元数据键不一致使持有效虚拟 key 的用户可读到其他租户缓存响应（/v1/responses、/bedrock/*）',
+    fixed: '1.101.0',
+    fix: '升级到 >= 1.101.0-rc.1（解析近似为 >= 1.101.0）；隔离租户缓存键并在返回前校验租户归属。',
+  },
 ];
 
 
@@ -850,7 +892,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-26 公开披露的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-26 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 

@@ -72,6 +72,7 @@
 | Google Agent Mesh 5 CVE（2026-12-23）+ IBM ContextForge + FoFBench | MCP 静态观测到“可执行只读探测”之间缺少基线哈希、认证对照与写工具阻断模板 | `plan_mcp_readonly_probes`（tools/list 哈希/漂移 + 认证对照矩阵 + 只读探针 + 安全边界） |
 | AgenttackBench (arXiv:2612.30825) + I2R-Bench (arXiv:2612.21683) + KTH/FOI 基准 (arXiv:2612.08464) + FoFBench (arXiv:2612.40708) | 意图级 checkpoint 无法跨意图交接；无进展烧预算；里程碑声称完成无证据 | `audit_task_handoff`（任务级交接审计：续作队列 + 12 类缺口 + 里程碑证据断言） |
 | installplango 129 CVE (2026-12-26) + eyeon.ai + Verno Index (568) + 安恒 MongoDB 12 漏洞 | 已知漏洞库停在 2026-12-21..26 的 11 组件，joinly/mcp-workspace/kubernetes/mongodb/mempalace 未覆盖 | `KNOWN_VULNERABLE_PACKAGES` 扩至 17 条公告 / 16 组件（版本范围 + 修复建议 + limits 日期 2026-11-18..12-26） |
+| Quarkus MCP Server CVE-2026-157950/157949（无修复版本）+ argocd-mcp CVE-2026-82456（CVSS 10.0）+ mcp-remote CVE-2026-51995/52001 + LiteLLM CVE-2026-89032（2026-12-23..26） | 已知漏洞库缺“尚无修复版本”表达与新披露组件；Quarkus/LiteLLM/argocd/mcp-remote 未覆盖 | `KNOWN_VULNERABLE_PACKAGES` 扩至 23 条 / 21 组件（无 fixed 条目=任意版本命中并提示无修复版本） |
 | AgenttackBench + I2R-Bench + 任务级交接审计 | 结案复审看不到活跃意图缺检查点/无下一步、里程碑无证据等交接缺口 | `snapshot()` 附带 `handoff_advisory`（只提醒不阻断，top 5 缺口 + 计数 + note） |
 | DeepBinary（独立 Judge 全新 VM 回放 PoC，只看根因+回放日志，按缺陷操作去重）+ SEC-bench Pro (arXiv:2605.26548) | 报告与 PoC 出自同一执行者/模型自评；缺少独立回放计划、判定输入边界与按根因操作去重 | `plan_poc_adjudication`（judge_packet + 回放步骤/隔离要求 + 根因签名去重分组 + 判定契约） |
 | OpenART (arXiv:2608.00677) 长程状态化 red teaming | 短轮注入测试低估持久状态操纵；污染经多步传播延迟触发 | `surface.long_horizon_state_propagation` 测试计划 + OpenART tripwire + 建议 |
