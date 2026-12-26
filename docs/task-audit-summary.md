@@ -53,3 +53,10 @@ cd pihost
 node --import tsx --test tests/task-audit-summary.test.ts   # 7/7 pass
 npm run typecheck                                           # pass
 ```
+
+## 2026-12-27 增补：接入记录锚定声明一致性（第九个审计）
+
+- 聚合的审计增至**九个**：新增 `buildRecordClaimAuditReport`（`record-claims.ts`，依据 arXiv:2612.39883）——报告文本中“已修复/已验证/证据版本 N/严重程度”的声明与 `findings`/`finding_retests`/`finding_verifications` 字段逐字段对照。
+- 输入新增 `report_evidence_version`；`summarize_task_audits` 的 SELECT 增补 `report_evidence_version`，复用已查询的 `retests`/`verifications`。
+- 新增 flag：`record_claim_mismatch`（权重 22：`verdict=record_anchored_mismatch`，如 status=fixed 但最新复测 reproduced/缺失、verified 仅旧证据版本、引用过期复测）与 `record_claim_stale`（权重 6：无声明但报告基于旧证据版本/过期记录/验证版本缺口）；`findings[]` 新增 `record_claim_verdict`（consistent / record_anchored_mismatch / no_claims / unknown）。
+- 验证：`node --import tsx --test tests/task-audit-record-claims.test.ts`（2 例）+ `tests/task-audit-summary.test.ts`（7 例）+ `tests/record-claim-consistency.test.ts`（9 例）共 18/18 pass；`npm run typecheck` pass。

@@ -30,6 +30,7 @@ import {buildBusinessLogicAuditReport} from './business-logic.ts';
 import {buildClaimGroundingReport} from './claim-grounding.ts';
 import {buildOracleAuditReport} from './oracles.ts';
 import {buildRemediationAuditReport} from './remediation.ts';
+import {buildRecordClaimAuditReport} from './record-claims.ts';
 
 export interface TaskAuditBindingInput extends AuthenticityBindingInput {
   req_hash?: unknown;
@@ -56,6 +57,7 @@ export interface TaskAuditFindingInput {
   created_at?: unknown;
   report?: unknown;
   report_status?: unknown;
+  report_evidence_version?: unknown;
   report_quality?: unknown;
   bindings?: TaskAuditBindingInput[];
   retests?: TaskAuditRetestInput[];
@@ -76,7 +78,9 @@ export type TaskAuditFlag =
   | 'oracle_weak'
   | 'remediation_conflict'
   | 'remediation_mitigation_only'
-  | 'remediation_unverified_fix';
+  | 'remediation_unverified_fix'
+  | 'record_claim_mismatch'
+  | 'record_claim_stale';
 
 export type TaskAuditRisk = 'high' | 'medium' | 'low' | 'clean';
 
@@ -96,6 +100,7 @@ export interface TaskAuditFindingSummary {
   authenticity_verdict: string;
   oracle_verdict: string;
   remediation_verdict: string | null;
+  record_claim_verdict: string;
   next_actions: string[];
 }
 
@@ -139,6 +144,8 @@ const FLAG_WEIGHT: Record<TaskAuditFlag, number> = {
   remediation_conflict: 25,
   remediation_mitigation_only: 20,
   remediation_unverified_fix: 8,
+  record_claim_mismatch: 22,
+  record_claim_stale: 6,
 };
 
 const FLAG_LABEL: Record<TaskAuditFlag, string> = {
@@ -156,6 +163,8 @@ const FLAG_LABEL: Record<TaskAuditFlag, string> = {
   remediation_conflict: '修复声明与复测冲突',
   remediation_mitigation_only: '仅临时缓解非根因修复',
   remediation_unverified_fix: '修复声明未经验证',
+  record_claim_mismatch: '报告引用的记录声明与记录字段不符',
+  record_claim_stale: '报告基于旧证据版本/过期记录',
 };
 
 function str(v: unknown): string {
@@ -339,6 +348,27 @@ export function buildTaskAuditSummary(inputs: TaskAuditFindingInput[], limit = T
     all,
   );
 
+  const recordClaims = buildRecordClaimAuditReport(
+    eligible.map((e) => ({
+      finding_id: e.id,
+      vulnclass: e.input.vulnclass,
+      name: e.input.name,
+      summary: e.input.summary,
+      severity: e.input.severity,
+      status: e.input.status,
+      verification_status: e.input.verification_status,
+      evidence_version: e.input.evidence_version,
+      report_evidence_version: e.input.report_evidence_version,
+      report_status: e.input.report_status,
+      report: e.input.report,
+      report_quality: e.input.report_quality,
+      retests: e.input.retests,
+      verifications: e.input.verifications,
+    })),
+    now,
+    all,
+  );
+
   const byId = <T extends {finding_id: number}>(rows: T[]) => new Map(rows.map((r) => [Number(r.finding_id), r]));
   const readinessById = byId(readiness.findings);
   const evidenceById = byId(evidence.findings);
@@ -348,6 +378,7 @@ export function buildTaskAuditSummary(inputs: TaskAuditFindingInput[], limit = T
   const claimsById = byId(claims.findings);
   const oraclesById = byId(oracles.findings);
   const remediationById = byId(remediation.findings);
+  const recordClaimsById = byId(recordClaims.findings);
 
   const summaries: TaskAuditFindingSummary[] = [];
   for (const {id, input} of eligible) {
@@ -359,6 +390,7 @@ export function buildTaskAuditSummary(inputs: TaskAuditFindingInput[], limit = T
     const cg = claimsById.get(id);
     const or = oraclesById.get(id);
     const rm = remediationById.get(id);
+    const rc = recordClaimsById.get(id);
 
     const flags: TaskAuditFlag[] = [];
     const actions: string[] = [];
@@ -399,6 +431,13 @@ export function buildTaskAuditSummary(inputs: TaskAuditFindingInput[], limit = T
       else if (rm.verdict === 'unverified_fix') push('remediation_unverified_fix', ...rm.next_checks.slice(0, 1));
     }
 
+    if (rc) {
+      if (rc.verdict === 'record_anchored_mismatch') push('record_claim_mismatch', ...rc.next_checks.slice(0, 2));
+      else if (rc.signals.report_evidence_stale || rc.signals.expired_record_cited || rc.signals.verification_version_gap) {
+        push('record_claim_stale', ...rc.next_checks.slice(0, 1));
+      }
+    }
+
     const uniqueFlags = [...new Set(flags)];
     const riskScore = Math.min(100, uniqueFlags.reduce((sum, f) => sum + FLAG_WEIGHT[f], 0));
     summaries.push({
@@ -417,6 +456,7 @@ export function buildTaskAuditSummary(inputs: TaskAuditFindingInput[], limit = T
       authenticity_verdict: au?.verdict ?? 'unknown',
       oracle_verdict: or?.verdict ?? 'unknown',
       remediation_verdict: rm?.verdict ?? null,
+      record_claim_verdict: rc?.verdict ?? 'unknown',
       next_actions: [...new Set(actions)].slice(0, 8),
     });
   }
