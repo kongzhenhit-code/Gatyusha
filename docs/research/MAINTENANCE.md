@@ -68,6 +68,7 @@
 | Pentest-Swarm-AI（non-LLM 预言机）+ 证据门清单 | 证据门 checklist 缺“是否有非 LLM 预言机确认”维度，结论性证据可绕过门 | 证据门新增 `oracle_confirmation` 检查 + `missing_oracle_confirmation` blocker + 弱预言机提醒 |
 | sekin.in 验证门槛（对照请求必须产生差异）+ 证据审计限制 | baseline 与 proof 绑定存在但响应完全相同（同一页面）被当作有效对照 | `evidence-audit` 增加 baseline/proof 结构化响应差分 `control_diff` / `structured_diff` |
 | ARTEX Lite + CyberPersistBench（证据链可信度） | 真实性审计只报异常 detail，缺少可执行的最小修复步骤 | `ANOMALY_FIXES` + `anomaly.fix` + `next_checks`（stale_verification 三分支指引） |
+| FoFBench (arXiv:2612.40708) + Compare the Effects, Not the Run (2026-12-24) + SERA 2026 工具自主性论文 + ContextForge/fetch-mcp/CircleCI/Obot 公告（2026-12-22..26） | 记忆/持久化写入无过滤；注入评估缺反事实对照；已知漏洞库停在 12-21 | `audit_mcp_surface` 扩充版本库 + `mcp.memory_write_without_filtering` + `surface.counterfactual_injection_eval` 测试计划 |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 

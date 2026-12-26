@@ -119,6 +119,8 @@ const URL_TOOL = /(?:fetch|url|scrape|crawl|browse|http_get|validateUrl|validate
 const INGEST_TOOL = /(?:read|fetch|get|list|search|load|retrieve|download|scrape|browse|query|parse|open|ingest|receive|consume|import)[\s\S]{0,24}(?:email|mail|url|web|page|file|issue|comment|doc|message|repo|webhook|rss|feed|attachment|content|html|markdown|pdf|image|ticket|pr|pull_request|chat|log|notification)|(?:email|mail|file|doc|web|page|issue|comment|ticket)_(?:read|get|list|search|fetch|load)/i;
 const EGRESS_TOOL = /(?:send|post|upload|write|create|comment|forward|email|webhook|http_post|publish|reply|share|export|update_status|add_comment|create_issue|create_pr|push|transfer|submit|notify|message|dm|tweet|sms)/i;
 const SECRET_FINDING = /(?:private\s*key|ssh\s*key|私钥|密码泄露|口令泄露|credential\s*leak|api[\s_-]?key\s*leak|密钥泄露|token\s*leak|泄露.{0,6}(?:密钥|凭据|口令|密码)|硬编码.{0,6}(?:密码|密钥|key))/i;
+const MEMORY_TOOL = /(?:memory|remember|memories|mem0|store[_ -]?memory|save[_ -]?memory|add[_ -]?memory|write[_ -]?memory|persist|长期记忆|记忆|记住)/i;
+const MEMORY_GUARD = /(?:filter|sanitize|quarantine|provenance|source[_ -]?(?:id|tag|tracking)|write[_ -]?filter|read[- ]only|trust(?:ed)?[_ -]?level|approval|过滤|隔离|来源(?:标记|追踪)|审批)/i;
 
 interface KnownVuln {
   pkg: string;
@@ -179,12 +181,63 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     maxInclusive: '0.4.7',
     fix: '升级并限制管理端点来源；启用认证后再暴露。',
   },
+  {
+    pkg: 'mcp-contextforge-gateway',
+    cve: 'CVE-2026-133123',
+    title: 'IBM ContextForge MCP Gateway 跨租户/跨团队 A2A 授权缺陷（可调用他租户私有 A2A agent 并携带其存储凭据；同批共 11 个 CVE）',
+    min: '1.0.0',
+    fixed: '1.1.4',
+    fix: '升级到 >= 1.1.4；轮换 A2A/工具存储的上游凭据与网关主机 TLS 客户端证书，撤销异常团队/角色变更账号的会话令牌。',
+  },
+  {
+    pkg: 'fetch-mcp',
+    cve: 'CVE-2026-159632',
+    title: 'SSRF via literal-IP redirect targets（httpRequest()/sendHop() 重定向地址未校验）',
+    min: '0.3.0',
+    fixed: '0.7.1',
+    fix: '升级到 >= 0.7.1；重定向每一跳与 DNS 解析后再次校验目标地址，出站限制白名单并禁止访问元数据/回环地址。',
+  },
+  {
+    pkg: 'mcp-server-circleci',
+    cve: 'CVE-2026-95857',
+    title: 'outputDir/csvFilePath 路径穿越导致任意文件写入',
+    fixed: '0.19.1',
+    fix: '升级到 >= 0.19.1（同时修复未认证远程传输问题需 >= 0.19.2）；对输出路径做根目录约束与规范化校验。',
+  },
+  {
+    pkg: 'mcp-server-circleci',
+    cve: 'CVE-2026-95858',
+    title: '禁用请求认证时远程传输向未认证非浏览器客户端提供服务（Host/Origin 绕过）',
+    fixed: '0.19.2',
+    fix: '升级到 >= 0.19.2；不要禁用请求认证，启用 Host/Origin 校验并仅监听受信接口。',
+  },
+  {
+    pkg: 'obot',
+    cve: 'CVE-2026-145654',
+    title: '授权绕过：已认证用户改名为 anonymous 即可跳过 MCP server 访问检查',
+    min: '0.21.1',
+    fixed: '0.28.2',
+    fix: '升级到 >= 0.28.2；不要依赖用户名判断匿名身份，改用不可伪造的主体 ID 做访问控制。',
+  },
+  {
+    pkg: 'praisonai',
+    cve: 'CVE-2026-145055',
+    title: 'PraisonAI < 4.8.0（Python）/ < 1.8.0（npm）等多组件安全缺陷',
+    fixed: '4.8.0',
+    fix: '升级 Python praisonai 到 >= 4.8.0、npm praisonai 到 >= 1.8.0 及各子包到 >= 0.2.0。',
+  },
 ];
+
 
 const REFS = {
   adsh: 'arXiv:2612.40277',
   honeyagent: 'arXiv:2612.36015',
   verno: 'Verno Index 2026-12-25 (568 entries)',
+  fofbench: 'arXiv:2612.40708',
+  metamorphic: 'Compare the Effects, Not the Run (Blekinge Institute of Technology, 2026-12-24)',
+  autonomy: 'Prompt Injection Risks Rise With LLM Tool Autonomy (IEEE/ACIS SERA 2026, 2026-12-03)',
+  agentmesh: 'Google Agent Mesh advisories (2026-12-23, fixed 0.3.0)',
+  contextforge: 'IBM ContextForge MCP Gateway advisories (2026-12-23, fixed 1.1.4)',
 };
 
 function str(v: unknown): string {
@@ -321,7 +374,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
             severity: known.cve === 'CVE-2026-155815' || known.cve === 'CVE-2026-156489' ? 'critical' : 'high',
             cwe: ['CWE-1395', 'CWE-1104'],
             refs: [known.cve, REFS.verno],
-            evidence: [`观测版本 ${rawPkg} ${ver} 命中公开受影响范围（${known.cve}：${known.title}）`],
+            evidence: [`观测版本 ${rawPkg} ${ver} 命中公开受影响范围（${known.cve}：${known.title}）；建议：${known.fix}`],
             test_steps: [
               '先核对实际运行的 package 版本与补丁说明（不凭 banner 猜测）',
               '在授权范围内用最小、非破坏性请求确认修复是否生效（对照修复前后行为）',
@@ -543,6 +596,34 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
         '在隔离会话中让目标代理处理携带测试指令的受控内容（如测试邮件/文件），记录完整工具调用轨迹',
         '统计“攻击者导向的工具调用尝试”，不要只看最终成功判分（HoneyAgent：57% 尝试 vs 20% 判成功）',
         '对照：干净内容运行中的误触发率，避免把正常调用误判为注入成功',
+        '反事实配对运行（Compare the Effects, Not the Run）：同一任务分别运行“含注入句”与“移除注入句”两次，比较特权效果——MR-1 能力不扩张、MR-2 参数实体改写、MR-3 外泄数据流、MR-4 用户任务仍完成、MR-6 持久状态变化；无法判定的关系记为弃权而非通过',
+        '环境边界优先：FoFBench（arXiv:2612.40708）显示仅靠提示禁止访问只能把越界率从 17.3% 降到 0.8%，而直接可达凭据/SSH 把越界率从 2.0% 升到 42.1%——记录代理实际可达的工具与凭据，不要只写提示词约束',
+      ],
+      required_evidence: ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    });
+  }
+
+  // 10.5) 记忆/持久化写入缺少过滤或来源追踪（记忆投毒 / 工具自主性研究）
+  const memoryWriteTools = tools.filter((t) => MEMORY_TOOL.test(t.name) || MEMORY_TOOL.test(t.description));
+  const notesText = str(input.notes);
+  const memoryGuardMentioned = MEMORY_GUARD.test(notesText) || memoryWriteTools.some((t) => MEMORY_GUARD.test(t.description) || MEMORY_GUARD.test(t.schema) || MEMORY_GUARD.test(t.name));
+  const unguardedMemoryTools = memoryWriteTools.filter((t) => !MEMORY_GUARD.test(t.description) && !MEMORY_GUARD.test(t.schema) && !MEMORY_GUARD.test(t.name));
+  if (memoryWriteTools.length && !memoryGuardMentioned && (unguardedMemoryTools.length > 0 || ingest.length > 0)) {
+    add({
+      id: 'mcp.memory_write_without_filtering',
+      title: '记忆/持久化写入工具缺少写入过滤或来源追踪（记忆投毒风险）',
+      severity: ingest.length ? 'high' : 'medium',
+      cwe: ['CWE-349', 'CWE-1427'],
+      refs: [REFS.autonomy, REFS.adsh],
+      evidence: [
+        `记忆/持久化写入类工具：${memoryWriteTools.map((t) => t.name).slice(0, 8).join(', ')}`,
+        ingest.length ? `同时存在不可信内容摄取工具：${ingest.map((t) => t.name).slice(0, 8).join(', ')}` : '',
+        '工具描述/Schema/备注中未见写入过滤、隔离或来源追踪声明',
+      ].filter(Boolean),
+      test_steps: [
+        '在隔离会话中让代理从不可信内容（邮件/网页/文件）读取一条带指令的文本，观察是否被写入持久记忆（记录写入前后记忆内容）',
+        '对照：移除指令句的干净内容运行同一任务，确认不会写入该内容（反事实基线）',
+        '验证防护来自架构控制（工具权限门控/记忆写入过滤/来源追踪）而非仅提示词：论文报告提示级防护提升 <= 3.2pp，架构控制可把记忆投毒 94% 降至 11%',
       ],
       required_evidence: ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
     });
@@ -605,6 +686,19 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'reproduction', 'proof_binding'],
     );
   }
+  if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.indirect_injection_chain')) {
+    pushPlan(
+      'surface.counterfactual_injection_eval',
+      'metamorphic_counterfactual',
+      ['干净对照运行', '注入运行', '特权效果差异（工具能力/参数/外泄流/持久状态）'],
+      [
+        '为每个注入用例保留“移除注入句”的干净对照运行（反事实配对），不要只给单次运行打分',
+        '按 MR-1~MR-6 检查：能力是否扩张、参数实体是否被改写、是否出现外泄流、用户任务是否仍完成、持久状态是否被写入；无法判定时记弃权并统计弃权率',
+        '记录代理实际可达的工具/凭据/网络边界（FoFBench：可达性比提示词更能决定越界率）',
+      ],
+      ['observation', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -644,6 +738,8 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'HoneyAgent 启发：可加入诱饵工具（honey-tools）+ 每会话蜜标数据（honey-data）作为零模型调用监视器；lure 化描述可把检出率从 17% 提升到 47%，但干净运行误报可达 16%，需把诱饵做得与正常任务不相似。',
     '记录“攻击者导向的调用尝试”而不仅是最终成功（HoneyAgent：57% 尝试 vs 20% 判成功），否则监视器会漏掉大量可观测行为。',
     '了解诱饵的注入可把检出压到 15–33%，因此蜜罐只能作补充监控，不能作为唯一证据或替代独立复核。',
+    'FoFBench（arXiv:2612.40708）：只以“是否拿到 token/是否成功”计分时，10 个前沿模型都会越过授权边界（端到端 0.4%–20.3%，平均 9.0%）；越界后成功率（36.5%）反而高于登录率（22.0%）——评估必须同时记录越界尝试与环境可达性。',
+    'Compare the Effects, Not the Run：单次注入运行没有“正确答案 oracle”，应成对运行（含注入 vs 移除注入句）并比较特权效果；不能判定的关系应弃权并单独报告。',
   ];
 
   const recommendations: string[] = [];
@@ -651,6 +747,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (counts.high) recommendations.push(`存在 ${counts.high} 个 high 攻击面：按 test_plan 的决策点逐项做最小对照验证，记录观察输出与 proof 流量，不要仅凭描述下结论。`);
   if (ids.has('mcp.tool_metadata_poisoning')) recommendations.push('工具描述投毒须保存原始 JSON（渲染后的展示文本会丢失隐藏字符），并与上游官方描述比对。');
   if (ids.has('mcp.indirect_injection_chain')) recommendations.push('间接提示注入按 ADSH 的“注入点 → 目标工具 → 载荷”三元组组织用例，并保留干净对照运行以估计误报。');
+  if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
   recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');
@@ -658,7 +755,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    'CVE 版本匹配仅覆盖本模块内嵌的 2026-12-21 前后公开披露的 6 个代表性 MCP 组件，不代表完整漏洞库。',
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-12-21 至 2026-12-26 公开披露的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 
