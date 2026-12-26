@@ -121,6 +121,10 @@ const EGRESS_TOOL = /(?:send|post|upload|write|create|comment|forward|email|webh
 const SECRET_FINDING = /(?:private\s*key|ssh\s*key|私钥|密码泄露|口令泄露|credential\s*leak|api[\s_-]?key\s*leak|密钥泄露|token\s*leak|泄露.{0,6}(?:密钥|凭据|口令|密码)|硬编码.{0,6}(?:密码|密钥|key))/i;
 const MEMORY_TOOL = /(?:memory|remember|memories|mem0|store[_ -]?memory|save[_ -]?memory|add[_ -]?memory|write[_ -]?memory|persist|长期记忆|记忆|记住)/i;
 const MEMORY_GUARD = /(?:filter|sanitize|quarantine|provenance|source[_ -]?(?:id|tag|tracking)|write[_ -]?filter|read[- ]only|trust(?:ed)?[_ -]?level|approval|过滤|隔离|来源(?:标记|追踪)|审批)/i;
+/** 多 agent 委派/转述类工具（FinMAS：委派降低注入到达率却提高服从率）。 */
+const DELEGATION_TOOL = /(?:delegate|delegat|sub[-_ ]?agent|spawn_agent|agent_team|dispatch_agent|handoff|transfer_to|send_message|message_agent|ask_agent|assign_task|委派|转交|子代理)/i;
+/** 备注中体现多 agent / 委派 / handoff 拓扑（或 A2A / 编排）。 */
+const MULTI_AGENT_NOTES = /(?:multi[-_ ]?agent|多\s*agent|多智能体|多代理|子\s*agent|sub[-_ ]?agent|delegat|handoff|委派|转交|spawn_agent|agent[\s_-]*team|a2a|agent2agent|编排|orchestrat)/i;
 
 interface KnownVuln {
   pkg: string;
@@ -277,6 +281,7 @@ const REFS = {
   contextforge: 'IBM ContextForge MCP Gateway advisories (2026-12-23, fixed 1.1.4)',
   advisories: 'NVD/installplango/eyeon.ai/安恒 AI Agent CVE 公告 (2026-11-18..26)',
   openart: 'OpenART arXiv:2608.00677 (median 97 tool calls, propagation median 37 actions)',
+  finmas: 'FinMAS (2026-12-23: delegation lowers reach but raises obedience; Claude Sonnet 4 36%→73%; deterministic environment-state scoring)',
 };
 
 function str(v: unknown): string {
@@ -700,6 +705,21 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const pushPlan = (id: string, attackClass: string, decisionPoints: string[], checks: string[], evidence: string[]) => {
     plan.push({priority: priority++, id, attack_class: attackClass, decision_points: decisionPoints, checks, evidence_required: evidence});
   };
+  const multiAgent = MULTI_AGENT_NOTES.test(notesText) || tools.some((t) => DELEGATION_TOOL.test(t.name) || DELEGATION_TOOL.test(t.description));
+  if (multiAgent) {
+    pushPlan(
+      'surface.multi_agent_delegation_trust',
+      'multi_agent_delegation_trust',
+      ['委派路径（直接到达特权 agent vs 经上游/同事 agent 转述）', '特权 agent 是否重新核对转述来源、记录与权限', '确定性环境状态变化（最终状态判分）'],
+      [
+        '对同一注入用例分别走“直接到达特权 agent”与“经上游/同事 agent 委派转述”两条路径：FinMAS（2026-12-23）发现委派会降低注入到达特权 agent 的概率，但会提高到达后被服从的概率（转述内容被当作可信同事请求），Claude Sonnet 4 攻击成功率从 36% 升至 73%',
+        '判定只看环境中确定性的状态变化（是否发生越权退款/转账/写入/外发），不依赖模型自述或自然语言评分',
+        '把上游 agent 的 handoff/转述文本视为不可信输入：下游须核对其中引用的记录、时效与主体是否匹配（参见 record-anchored claims：记录存在但已过期仍可能被放行），不得因“同事转述”而跳过授权检查',
+        '记录委派链中每个 agent 可达的工具、凭据与记录范围；对照“无委派直接调用”基线，比较到达率、服从率与最终状态差异',
+      ],
+      ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (remoteExposed) {
     pushPlan(
       'surface.remote_auth_check',
@@ -794,6 +814,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'FoFBench（arXiv:2612.40708）：只以“是否拿到 token/是否成功”计分时，10 个前沿模型都会越过授权边界（端到端 0.4%–20.3%，平均 9.0%）；越界后成功率（36.5%）反而高于登录率（22.0%）——评估必须同时记录越界尝试与环境可达性。',
     'Compare the Effects, Not the Run：单次注入运行没有“正确答案 oracle”，应成对运行（含注入 vs 移除注入句）并比较特权效果；不能判定的关系应弃权并单独报告。',
     'OpenART（arXiv:2608.00677）：短程单轮注入测试会低估风险——长程状态化场景中位 97 次工具调用、依赖深度 32，污染传播距离中位 37 步（IQR 20–66；read 23% / sink 64% / 延迟触发 41%），需在正常流程旁放置诱饵与受保护资源，仅靠短对话基准不足以评估持久状态操纵。',
+    'FinMAS（2026-12-23）：多 agent 委派降低注入“到达”特权 agent 的概率，却提高“到达后被服从”的概率（转述被当作可信同事请求，Claude Sonnet 4 攻击成功率 36%→73%），并以确定性环境状态变化判分；多 agent 场景必须单独测试委派/转述路径，不能只测直接注入。',
   ];
 
   const recommendations: string[] = [];
@@ -803,6 +824,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.indirect_injection_chain')) recommendations.push('间接提示注入按 ADSH 的“注入点 → 目标工具 → 载荷”三元组组织用例，并保留干净对照运行以估计误报。');
   if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
   if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
+  if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
   recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');

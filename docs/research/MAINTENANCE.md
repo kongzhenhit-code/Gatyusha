@@ -79,6 +79,7 @@
 | ReHarness（2026-12：记忆只增不改会反复误导；反向修订补适用条件） | 经验被 contradicted 后未修订仍可用、缺适用条件、not_applicable 占比高、过期仍可用 | `audit_experience_hygiene`（7 种缺口码 + responsive_revisions + action） |
 | PEB (arXiv:2612.37838：自报完成 76% → 生产重放全 <0.5 分；重启/迟到数据后按最终状态判分；safety deferral 与 damage 分开) | 修复声明只经一次即时复测，未验证重启、延迟事件、凭据轮换后的持久状态 | `audit_remediation_claims` 输出 `delayed_replay`（triggers + 重放步骤 + damage_signals） |
 | arXiv:2612.39883 record-anchored claims（引用真实记录但错一个字段，如审批已过期；最多 96% 放行；单条消息测试不足） | 报告/复测结论引用的记录存在但一个字段不符（fixed 无 fixed 复测、verified 仅旧证据版本、过期复测） | `audit_record_claim_consistency`（逐字段对照 + one_field_mismatch + stated/presupposed） |
+| FinMAS（2026-12-23，57 个真实任务、确定性状态变化判分：委派降低注入到达率却提高服从率，Claude Sonnet 4 36%→73%） | 只测直接注入；多 agent 委派/转述把不可信内容洗成可信同事请求 | `audit_mcp_surface` 新增 `surface.multi_agent_delegation_trust` 计划 + tripwire + 建议 |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -96,5 +97,6 @@
 12. ~~PEB（arXiv:2612.37838）：延迟/重启后复验与伤害分~~（已完成：`remediation.ts` `delayed_replay`，挂在 `audit_remediation_claims` 每条 finding 上）
 13. ~~ReHarness：经验/记忆条目的“适用条件”缺失与只增不改审计~~（已完成：`audit_experience_hygiene`）
 14. ~~arXiv:2612.39883 record-anchored claims：报告引用记录与记录实际值一致性校验~~（已完成：`audit_record_claim_consistency`，四类声明逐字段对照 findings/retests/verifications）
+14c. ~~FinMAS：多 agent 委派信任边界测试计划~~（已完成：`surface.multi_agent_delegation_trust`）
 14b. FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：MCP/Agent 攻击面测试计划补“边界在环境不在提示”（移除验证服务器可达性/直接 SSH 凭据）与权限类运行时守卫检查
 15. 其他候选：把 `judge_packet`/判定结果回流 `finding_verifications`（需 DB 集成）
