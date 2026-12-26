@@ -8,6 +8,7 @@ import {buildRemediationAuditReport,type RemediationFindingInput,type Remediatio
 import {buildReportReadinessReport,type ReadinessFindingInput} from './readiness.ts';
 import {buildEvidenceAuthenticityReport,type AuthenticityFindingInput,type AuthenticityBindingInput,type AuthenticityRetestInput,type AuthenticityVerificationInput} from './authenticity.ts';
 import {buildBusinessLogicAuditReport,type BusinessLogicBindingInput,type BusinessLogicFindingInput} from './business-logic.ts';
+import {buildClaimGroundingReport,type ClaimGroundingBindingInput,type ClaimGroundingFindingInput} from './claim-grounding.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -100,6 +101,17 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,BusinessLogicBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,method:b.method,url:b.url,status:b.status,req_hash:b.req_hash,resp_hash:b.resp_hash});byFinding.set(key,list);}
   return buildBusinessLogicAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'audit_claim_grounding',description:'只读：结论-证据一致性 / 影响外推审计。对本任务及直接关联任务的确认漏洞（confirmed/fixed/resolved）检查：结论中的数字/金额/数量是否能在证据中核对（无依据数字）；“任意/所有/全部/无限/无上限”等绝对化范围量词是否有跨主体/重复验证证据或已明确限定范围；声称 RCE/命令执行/代码执行是否有执行输出（uid/whoami/命令回显）或 proof 流量（防利用成功幻觉）；报告“证据”章节与 finding 登记证据的关键片段重合度。输出 verdict（grounded/needs_qualification）、检查项与改写/补证建议。依据 ARTEX Lite（引文真实但 18/230 不受证据支持）与 I2R-Bench（利用成功幻觉）。只读、不修改任何状态、不自动判误报。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_claim_grounding');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildClaimGroundingReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,report,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as ClaimGroundingFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const byFinding=new Map<number,ClaimGroundingBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
+  return buildClaimGroundingReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }

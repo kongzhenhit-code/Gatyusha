@@ -60,12 +60,14 @@
 | arXiv:2612.35982（证据清单 vs 自报置信度） | 依赖模型自报置信度过滤报告；非中性提示增加成本 | `audit_report_readiness`（发布前证据清单门，仅提醒） |
 | CyberWarBench（2026-12-22） | 修复回放只查原 PoC；93% “阻止攻击”靠绕行；密钥未撤销 | `audit_remediation_claims` + `audit_report_readiness`（remediation_red_flag） |
 | arXiv:2612.35982 / AIMultiple / ARTEX / CyberWarBench | 证据链时间线/哈希/跨漏洞复用/旧版本复核可伪造 | `audit_evidence_authenticity`（防伪造与时间线一致性审计） |
+| AIMultiple（22/24 模型报告答案集外业务逻辑错误）+ 报告规范（内部账本≠外部损失） | 业务逻辑发现缺初始状态/前后变化/对照，把历史已退款订单当可重放前提 | `audit_business_logic_preconditions`（状态前提对照审计） |
+| ARTEX Lite（引文真实≠证据支持）+ I2R-Bench（利用成功幻觉）+ report-quality 规则 | 结论数字无依据、“任意/所有/无限”外推、无执行输出却称 RCE | `audit_claim_grounding`（结论-证据一致性审计） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
 1. 证据门与 report-jobs 发布流程的实际联动（在发布前自动附带 `audit_report_readiness` 的 hold/提醒，仅提示不阻断）
-2. 业务状态前提对照清单（支付/退款/竞态；AIMultiple：22/24 模型报告答案集之外的业务逻辑错误）
-3. 将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据（结构化响应差异替代文本启发式）
-4. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
-5. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
-6. 复核状态/证据版本的自动修复建议（authenticity 已检测 stale_verification，考虑补最小修复指引）
+2. 将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据（结构化响应差异替代文本启发式）
+3. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
+4. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
+5. 复核状态/证据版本的自动修复建议（authenticity 已检测 stale_verification，考虑补最小修复指引）
+6. 对 audit_* 结果做任务级统一摘要（一个工具汇总证据门/修复/真实性/业务前提/结论一致性的高风险项）
