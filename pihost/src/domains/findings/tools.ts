@@ -13,6 +13,7 @@ import {buildOracleAuditReport,type OracleBindingInput,type OracleFindingInput} 
 import {buildTaskAuditSummary,type TaskAuditBindingInput,type TaskAuditRetestInput,type TaskAuditFindingInput} from './task-audit.ts';
 import {buildAdjudicationReport,type AdjudicationBindingInput,type AdjudicationFindingInput} from './adjudication.ts';
 import {buildGateCalibrationReport} from './gate-calibration.ts';
+import {buildExperienceHygieneReport,type ExperienceUseInput} from '../tasks/experience-hygiene.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -129,6 +130,16 @@ export function registerFindingReadTools(pool:Pool):void{
   return buildOracleAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'audit_gate_calibration',description:'只读：证据门校准自检。对内置的已知坏/已知好合成夹具运行六个确定性审计门（证据门戳记/非 LLM 预言机/结论-证据一致性/证据链真实性/PoC 独立回放判定/任务交接审计），输出每个门的登记表（比较什么、输入来自应用记录还是模型文本、如何避免自指）、夹具通过/失败清单、已知坏检出数与已知好误报数、verdict（calibrated/drift_detected）与建议。依据 arXiv:2612.40769（门需命名比较对象、用已知坏输入测试、永不把通过当作结论正确；某门用包含报告自身的白名单比对）。不读取任务数据、不执行请求/代码、不修改状态；校准通过不代表任何具体发现结论正确。',schema:{type:'object',properties:{}},params:{},required:[],execute:async()=>buildGateCalibrationReport()});
+ registerTool({key:'audit_experience_hygiene',description:'只读：经验条目适用条件与反向修订审计。审计本任务产出或在本任务被使用过的经验条目（experience_entries + experience_uses）：是否被 contradicted 反馈后仍未修订却保持 ready/candidate、是否只增不改（revision=1 且有负向反馈）、not_applicable 占比是否 ≥50%、prerequisites/success_condition/failure_condition 是否缺失或占位、scope=general 是否缺乏 ≥2 次 helpful 正验证或含绝对化措辞、是否过期仍可用、ready 是否无正验证；输出 verdict（healthy/needs_review）、逐条 flags 与 action（ok/review/revise/retire）、负向反馈后已修订的 responsive_revisions 计数与建议。依据 ReHarness（记忆只增不改会反复误导；需反向修订给经验补适用条件，反事实重放验证、grounded>95%）。只读：不修改经验状态、不自动修订或撤下条目、不替代人工复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_experience_hygiene');
+  const entries=(await pool.query("SELECT e.id,e.source_task_id,e.title,e.scope,e.state,e.revision,e.prerequisites,e.success_condition,e.failure_condition,e.auth_context,e.created_at,e.updated_at,e.expires_at FROM experience_entries e WHERE e.id IN (SELECT id FROM experience_entries WHERE source_task_id=$1 UNION SELECT u.entry_id FROM experience_uses u WHERE u.task_id=$1) ORDER BY e.id",[taskId])).rows;
+  if(!entries.length)return buildExperienceHygieneReport([]);
+  const ids=entries.map(e=>Number(e.id));
+  const useRows=(await pool.query('SELECT entry_id,entry_revision,outcome,task_id,finished_at FROM experience_uses WHERE entry_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const byEntry=new Map<number,ExperienceUseInput[]>();
+  for(const u of useRows){const key=Number(u.entry_id),list=byEntry.get(key)??[];list.push({outcome:u.outcome,entry_revision:u.entry_revision,task_id:u.task_id,finished_at:u.finished_at});byEntry.set(key,list);}
+  return buildExperienceHygieneReport(entries.map(e=>({...e,uses:byEntry.get(Number(e.id))??[]})));
+ }});
  registerTool({key:'plan_poc_adjudication',description:'只读：PoC 独立回放与判定输入打包。为本任务及直接关联任务的发现生成：①每条发现的独立回放计划（全新环境要求、按绑定流量重放、baseline 对照、破坏性类隔离回滚）②判定输入包 judge_packet（只含根因分析、回放观察日志/对照差异与绑定元数据；明确排除 PoC 源码、原始载荷、模型自报置信度）③按根因操作（漏洞类别+规范化端点+根因签名）而非请求哈希去重的分组，evidence_version 更高者为主发现、其余标 merge_duplicate ④缺口（缺根因分析/缺 proof 重放流量/缺 baseline 对照/缺可观测元数据/同根因重复）与 next 建议、判定者契约（valid/invalid/duplicate/abstain）。依据 DeepBinary（独立 Judge 在全新 VM 回放 PoC、只看根因分析与回放日志、按底层缺陷操作去重）与 SEC-bench Pro（LLM judge 精确判定）。只读纯函数：不执行请求/代码、不修改状态、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
   const taskId=readTask(c,'plan_poc_adjudication');
   const rows=await service.list(taskId);
