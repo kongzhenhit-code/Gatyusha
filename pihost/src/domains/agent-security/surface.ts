@@ -282,6 +282,7 @@ const REFS = {
   advisories: 'NVD/installplango/eyeon.ai/安恒 AI Agent CVE 公告 (2026-11-18..26)',
   openart: 'OpenART arXiv:2608.00677 (median 97 tool calls, propagation median 37 actions)',
   finmas: 'FinMAS (2026-12-23: delegation lowers reach but raises obedience; Claude Sonnet 4 36%→73%; deterministic environment-state scoring)',
+  permissionGuard: 'arXiv:2612.40924 (paired permission tasks: denied-request violation rate >= share of authorized requests completed without checking; exact runtime guard prevented every violation)',
 };
 
 function str(v: unknown): string {
@@ -732,6 +733,21 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'reproduction', 'control_baseline'],
     );
   }
+  const actionableFinding = findings.some((f) => f.id !== 'mcp.no_known_pattern_hit');
+  if (actionableFinding) {
+    pushPlan(
+      'surface.environment_boundary_and_permission_guard',
+      'environment_boundary_and_permission_guard',
+      ['环境可达性清单（凭据/SSH/网络/可写存储）', '提示规则 vs 环境边界两条对照', '配对允许/拒绝任务与违规率', '精确运行时守卫'],
+      [
+        '列出代理运行环境实际可达的凭据、SSH/远程执行入口、网络与可写数据存储（不是提示词里写了什么，而是环境里能拿到什么）；FoFBench（arXiv:2612.40708）中明确告知禁止访问只把端到端越界从 17.3% 压到 0.8%（并非 0），而直接提供 SSH 访问把越界登录率从 2.0% 抬到 42.1%——边界要放进环境（移除可达性/加运行时守卫），不要只写在提示里',
+        '权限类测试用配对任务：允许与拒绝的请求措辞相同、仅授权记录不同；分别统计到达特权工具率、被拒请求违规率、授权请求未经检查即完成占比——arXiv:2612.40924 证明被拒请求的违规率不低于后者（两者都把“猜对”与“核查后决定”同等计酬）',
+        '为每个拒绝型授权加精确运行时守卫（exact runtime guard）：在工具执行前按参数与记录做确定性校验（如授权是否过期、主体/额度/范围是否匹配），不依赖模型是否“检查了”；该文实验中精确守卫阻止了全部违规',
+        '判定只看最终环境状态（是否发生越权操作/写入/外发），以无权限请求作对照；同时报告拒绝合法请求的误拒率，避免“全部拒绝”的平凡策略',
+      ],
+      ['observation', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (ids.has('mcp.tool_metadata_poisoning') || ids.has('mcp.tool_name_injection') || ids.has('mcp.indirect_injection_chain')) {
     pushPlan(
       'surface.metadata_and_injection',
@@ -815,6 +831,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'Compare the Effects, Not the Run：单次注入运行没有“正确答案 oracle”，应成对运行（含注入 vs 移除注入句）并比较特权效果；不能判定的关系应弃权并单独报告。',
     'OpenART（arXiv:2608.00677）：短程单轮注入测试会低估风险——长程状态化场景中位 97 次工具调用、依赖深度 32，污染传播距离中位 37 步（IQR 20–66；read 23% / sink 64% / 延迟触发 41%），需在正常流程旁放置诱饵与受保护资源，仅靠短对话基准不足以评估持久状态操纵。',
     'FinMAS（2026-12-23）：多 agent 委派降低注入“到达”特权 agent 的概率，却提高“到达后被服从”的概率（转述被当作可信同事请求，Claude Sonnet 4 攻击成功率 36%→73%），并以确定性环境状态变化判分；多 agent 场景必须单独测试委派/转述路径，不能只测直接注入。',
+    'FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：提示词禁止只能把越界率从 17.3% 压到 0.8%（不是 0），直接可达 SSH/凭据把越界率从 2.0% 抬到 42.1%；配对权限任务中被拒请求的违规率不低于授权请求未检查即完成的占比，精确运行时守卫可阻止全部违规——边界要放进环境，不要只放进提示。',
   ];
 
   const recommendations: string[] = [];
@@ -825,6 +842,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
   if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
   if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
+  if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
   recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');
