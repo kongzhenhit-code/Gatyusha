@@ -11,6 +11,7 @@ import {buildBusinessLogicAuditReport,type BusinessLogicBindingInput,type Busine
 import {buildClaimGroundingReport,type ClaimGroundingBindingInput,type ClaimGroundingFindingInput} from './claim-grounding.ts';
 import {buildOracleAuditReport,type OracleBindingInput,type OracleFindingInput} from './oracles.ts';
 import {buildTaskAuditSummary,type TaskAuditBindingInput,type TaskAuditRetestInput,type TaskAuditFindingInput} from './task-audit.ts';
+import {buildAdjudicationReport,type AdjudicationBindingInput,type AdjudicationFindingInput} from './adjudication.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -125,6 +126,17 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,OracleBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
   return buildOracleAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'plan_poc_adjudication',description:'只读：PoC 独立回放与判定输入打包。为本任务及直接关联任务的发现生成：①每条发现的独立回放计划（全新环境要求、按绑定流量重放、baseline 对照、破坏性类隔离回滚）②判定输入包 judge_packet（只含根因分析、回放观察日志/对照差异与绑定元数据；明确排除 PoC 源码、原始载荷、模型自报置信度）③按根因操作（漏洞类别+规范化端点+根因签名）而非请求哈希去重的分组，evidence_version 更高者为主发现、其余标 merge_duplicate ④缺口（缺根因分析/缺 proof 重放流量/缺 baseline 对照/缺可观测元数据/同根因重复）与 next 建议、判定者契约（valid/invalid/duplicate/abstain）。依据 DeepBinary（独立 Judge 在全新 VM 回放 PoC、只看根因分析与回放日志、按底层缺陷操作去重）与 SEC-bench Pro（LLM judge 精确判定）。只读纯函数：不执行请求/代码、不修改状态、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'plan_poc_adjudication');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildAdjudicationReport({findings:[]});
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,severity,status,verification_status,evidence_version,report FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as AdjudicationFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,s.method,s.url,s.status,s.resp_hash,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const byFinding=new Map<number,AdjudicationBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,method:b.method,url:b.url,status:b.status,resp_hash:b.resp_hash,resp_len:b.resp_len});byFinding.set(key,list);}
+  return buildAdjudicationReport({findings:detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]}))});
  }});
  registerTool({key:'summarize_task_audits',description:'只读：任务级证据审计统一摘要。对本任务及直接关联任务的发现一次性运行八个确定性只读审计——证据充分性、验证成熟度 L0–L6、发布前证据门、证据链真实性与时间线一致性、业务逻辑状态前提、结论-证据一致性、非 LLM 验证预言机、修复/复测声明——按发现聚合为风险分（0–100）、风险等级（high/medium/low/clean）、flags、成熟度/证据判决/预言机/修复判决与逐条 next_actions，输出按风险排序的复核队列、整体 overall_risk 与聚合建议。让维护者/规划者在报告前用一个工具定位最该补证的发现，再按 next_actions 调用对应 audit_* 查看详情。依据 ARTEX Lite、AIMultiple 24-LLM 基准、CyberPersistBench、I2R-Bench、CyberWarBench 与 Pentest-Swarm-AI。只读、不修改状态、不判误报、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
   const taskId=readTask(c,'summarize_task_audits');

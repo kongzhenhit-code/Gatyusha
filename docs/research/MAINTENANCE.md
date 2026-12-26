@@ -73,6 +73,7 @@
 | AgenttackBench (arXiv:2612.30825) + I2R-Bench (arXiv:2612.21683) + KTH/FOI 基准 (arXiv:2612.08464) + FoFBench (arXiv:2612.40708) | 意图级 checkpoint 无法跨意图交接；无进展烧预算；里程碑声称完成无证据 | `audit_task_handoff`（任务级交接审计：续作队列 + 12 类缺口 + 里程碑证据断言） |
 | installplango 129 CVE (2026-12-26) + eyeon.ai + Verno Index (568) + 安恒 MongoDB 12 漏洞 | 已知漏洞库停在 2026-12-21..26 的 11 组件，joinly/mcp-workspace/kubernetes/mongodb/mempalace 未覆盖 | `KNOWN_VULNERABLE_PACKAGES` 扩至 17 条公告 / 16 组件（版本范围 + 修复建议 + limits 日期 2026-11-18..12-26） |
 | AgenttackBench + I2R-Bench + 任务级交接审计 | 结案复审看不到活跃意图缺检查点/无下一步、里程碑无证据等交接缺口 | `snapshot()` 附带 `handoff_advisory`（只提醒不阻断，top 5 缺口 + 计数 + note） |
+| DeepBinary（独立 Judge 全新 VM 回放 PoC，只看根因+回放日志，按缺陷操作去重）+ SEC-bench Pro (arXiv:2605.26548) | 报告与 PoC 出自同一执行者/模型自评；缺少独立回放计划、判定输入边界与按根因操作去重 | `plan_poc_adjudication`（judge_packet + 回放步骤/隔离要求 + 根因签名去重分组 + 判定契约） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -85,5 +86,5 @@
 7. ~~预言机缺口与证据门联动~~（已完成：`oracle_confirmation` checklist + `missing_oracle_confirmation` blocker + 弱预言机提醒）
 8. ~~结案复审（`confirm_completion_review`）前附带任务级 handoff 缺口摘要（只提醒、不阻断）~~（已完成：`handoff_advisory`，top 5 缺口 high→medium→low，失败即省略）
 9. ~~已知漏洞库扩充 2026-11-18..12-26~~（已完成：17 条公告 / 16 组件）
-10. PoC 独立回放报告/判定输入打包（DeepBinary/SEC-bench Pro：Judge 只见根因分析+回放日志，不看 PoC 源码；按根因操作去重而非易碎哈希）
+10. ~~PoC 独立回放报告/判定输入打包（DeepBinary/SEC-bench Pro：Judge 只见根因分析+回放日志，不看 PoC 源码；按根因操作去重而非易碎哈希）~~（已完成：`plan_poc_adjudication`）
 11. 长程状态传播用例（OpenART arXiv:2608.00677：median 97 tool calls，decoy/protected resource，状态快照前后对照）
