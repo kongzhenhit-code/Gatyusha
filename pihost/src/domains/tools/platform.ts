@@ -94,7 +94,7 @@ const AUTO_TOOLS = [
   ...PLATFORM_MANAGEMENT.map(t=>t.key),"list_task_worker_traces","search_task_worker_traces",
 ];
 /** pentest 独立渗透角色的工具键。 */
-const PENTEST_TOOLS = ["list_assets", "insert_assets", "list_findings", "list_finding_families", "audit_finding_evidence", "assess_verification_maturity", "audit_mcp_surface", "plan_mcp_readonly_probes", "audit_remediation_claims", "audit_report_readiness", "audit_evidence_authenticity", "audit_business_logic_preconditions", "audit_claim_grounding", "audit_verification_oracles", "summarize_task_audits", "plan_poc_adjudication", "audit_task_handoff", "report_finding","list_companies"];
+const PENTEST_TOOLS = ["list_assets", "insert_assets", "list_findings", "list_finding_families", "audit_finding_evidence", "assess_verification_maturity", "audit_mcp_surface", "plan_mcp_readonly_probes", "audit_remediation_claims", "audit_report_readiness", "audit_evidence_authenticity", "audit_business_logic_preconditions", "audit_claim_grounding", "audit_verification_oracles", "summarize_task_audits", "plan_poc_adjudication", "audit_gate_calibration", "audit_task_handoff", "report_finding","list_companies"];
 
 const TOOL_DESC: Record<string, string> = {
   list_tasks: "看全局任务列表",

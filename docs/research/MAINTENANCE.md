@@ -75,6 +75,7 @@
 | AgenttackBench + I2R-Bench + 任务级交接审计 | 结案复审看不到活跃意图缺检查点/无下一步、里程碑无证据等交接缺口 | `snapshot()` 附带 `handoff_advisory`（只提醒不阻断，top 5 缺口 + 计数 + note） |
 | DeepBinary（独立 Judge 全新 VM 回放 PoC，只看根因+回放日志，按缺陷操作去重）+ SEC-bench Pro (arXiv:2605.26548) | 报告与 PoC 出自同一执行者/模型自评；缺少独立回放计划、判定输入边界与按根因操作去重 | `plan_poc_adjudication`（judge_packet + 回放步骤/隔离要求 + 根因签名去重分组 + 判定契约） |
 | OpenART (arXiv:2608.00677) 长程状态化 red teaming | 短轮注入测试低估持久状态操纵；污染经多步传播延迟触发 | `surface.long_horizon_state_propagation` 测试计划 + OpenART tripwire + 建议 |
+| arXiv:2612.40769（门抓 629/691 形式故障但仅 3/2862 语义故障；自指白名单） | 审计门“通过”被当作结论正确；缺已知坏输入的校准与自指风险登记 | `audit_gate_calibration`（6 门 × 12 夹具校准 + 门登记表 + drift 判定） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -89,4 +90,7 @@
 9. ~~已知漏洞库扩充 2026-11-18..12-26~~（已完成：17 条公告 / 16 组件）
 10. ~~PoC 独立回放报告/判定输入打包（DeepBinary/SEC-bench Pro：Judge 只见根因分析+回放日志，不看 PoC 源码；按根因操作去重而非易碎哈希）~~（已完成：`plan_poc_adjudication`）
 11. ~~长程状态传播用例（OpenART arXiv:2608.00677：median 97 tool calls，decoy/protected resource，状态快照前后对照）~~（已完成：`surface.long_horizon_state_propagation`）
-12. 其他候选：把 `judge_packet`/判定结果回流 `finding_verifications`（需 DB 集成）；更多新检索来源落地
+12. PEB（arXiv:2612.37838）：延迟/重启后复验与伤害分（safety deferral 与 damage 分开），为修复/复测声明审计补“重放后状态”维度
+13. ReHarness：经验/记忆条目的“适用条件”缺失与只增不改审计
+14. arXiv:2612.39883 record-anchored claims：报告引用记录与记录实际值一致性校验 / 判定契约提示
+15. 其他候选：把 `judge_packet`/判定结果回流 `finding_verifications`（需 DB 集成）
