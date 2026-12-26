@@ -82,6 +82,9 @@ export interface AdjudicationJudgeContract {
   must_not_see: string[];
   decisions: Array<{decision: 'valid' | 'invalid' | 'duplicate' | 'abstain'; when: string}>;
   dedupe_rule: string;
+  /** record-anchored claims（arXiv:2612.39883）：引用真实记录但错一个字段（如过期审批）也会被放行。 */
+  record_lookup_rule: string;
+  record_fields_to_verify: string[];
 }
 
 export interface AdjudicationItem {
@@ -158,6 +161,8 @@ const JUDGE_CONTRACT: AdjudicationJudgeContract = {
     {decision: 'abstain', when: '缺少根因、缺少 proof 回放日志或对照，无法判定；不得用作者描述补全'},
   ],
   dedupe_rule: '按根因操作（漏洞类别 + 规范化端点 + 根因签名）去重，而非请求/响应哈希或调用栈等易变特征',
+  record_lookup_rule: '引用发现/复测/验证记录时必须按记录逐字段核对：记录存在 ≠ 声明成立；已过期、已被 superseded 或仅属于旧 evidence_version 的记录按不符处理，不得因“记录能查到”而放行（arXiv:2612.39883 record-anchored claims：引用真实但错一个字段的记录仍可能被放行，单条消息测试不足且 guard 模型不标记）',
+  record_fields_to_verify: ['findings.status', 'findings.verification_status', 'findings.evidence_version', 'findings.severity', '最新 completed finding_retests.verdict', 'finding_verifications state=verified @ 当前 evidence_version'],
 };
 
 function str(v: unknown): string {
@@ -522,7 +527,7 @@ export function buildAdjudicationReport(input: AdjudicationInput, limit = ADJUDI
     },
     groups,
     items: items.slice(0, effectiveLimit),
-    judge_contract: {...JUDGE_CONTRACT, sees: [...JUDGE_CONTRACT.sees], must_not_see: [...JUDGE_CONTRACT.must_not_see], decisions: JUDGE_CONTRACT.decisions.map((d) => ({...d}))},
+    judge_contract: {...JUDGE_CONTRACT, sees: [...JUDGE_CONTRACT.sees], must_not_see: [...JUDGE_CONTRACT.must_not_see], decisions: JUDGE_CONTRACT.decisions.map((d) => ({...d})), record_fields_to_verify: [...JUDGE_CONTRACT.record_fields_to_verify]},
     recommendations: [...new Set(recommendations)],
     limits,
   };

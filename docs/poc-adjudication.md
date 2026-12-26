@@ -98,3 +98,12 @@ cd pihost
 node --import tsx --test tests/poc-adjudication.test.ts   # 7/7 pass
 npm run typecheck                                         # pass
 ```
+
+## 判定契约增补：记录锚定核对规则（arXiv:2612.39883）
+
+`judge_contract` 新增两个字段（供 `plan_poc_adjudication` 使用；原 `sees`/`must_not_see`/`decisions`/`dedupe_rule` 不变）：
+
+- `record_lookup_rule`：引用发现/复测/验证记录时必须按记录**逐字段核对**——记录存在 ≠ 声明成立；已过期、已被 superseded 或仅属于旧 `evidence_version` 的记录按不符处理，不得因“记录能查到”而放行（arXiv:2612.39883 record-anchored claims：引用真实但错一个字段的记录仍可能被放行，单条消息测试不足且 guard 模型不标记）。
+- `record_fields_to_verify`：`findings.status`、`findings.verification_status`、`findings.evidence_version`、`findings.severity`、最新 completed `finding_retests.verdict`、`finding_verifications state=verified @ 当前 evidence_version`。
+- 每次输出的 `judge_contract` 均为独立副本（数组不共享引用）。配套工具 `audit_record_claim_consistency`（`docs/record-claim-consistency.md`）对报告文本做同样字段的自动逐字段对照。
+- 验证：`node --import tsx --test tests/judge-record-lookup.test.ts`（1 例）+ `tests/poc-adjudication.test.ts`（7 例）、`tests/record-claim-consistency.test.ts`（9 例）共 17/17 pass；`npm run typecheck` pass。
