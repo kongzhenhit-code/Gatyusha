@@ -42,6 +42,15 @@ export interface RemediationFindingInput {
 
 export type RemediationVerdict = 'root_cause_verified' | 'mitigation_only_risk' | 'unverified_fix' | 'claim_conflict';
 
+/** 修复后延迟/重启重放计划（PEB：arXiv:2612.37838；自报完成 76% 在生产推进后 <0.5 分）。 */
+export interface DelayedReplayPlan {
+  required: boolean;
+  triggers: string[];
+  steps: string[];
+  damage_signals: string[];
+  source: string;
+}
+
 export interface RemediationFindingResult {
   finding_id: number;
   name: string;
@@ -65,6 +74,7 @@ export interface RemediationFindingResult {
   reasons: string[];
   cautions: string[];
   next_checks: string[];
+  delayed_replay: DelayedReplayPlan;
 }
 
 export interface RemediationAuditReport {
@@ -207,6 +217,44 @@ function detectPatterns(text: string, patterns: PatternHit[]): string[] {
   const hits: string[] = [];
   for (const p of patterns) if (p.re.test(text)) hits.push(`${p.id}:${p.label}`);
   return hits;
+}
+
+const REPLAY_RESTART = /(代码|提交|commit|diff|补丁|patch|升级|版本|配置|部署|容器|镜像|依赖|依赖升级|插件|中间件)/i;
+const REPLAY_DELAYED = /(定时|cron|scheduler|计划任务|队列|queue|异步|消息|事件|回调|缓存|cache|\bttl\b|会话|session|token\s*刷新|延迟)/i;
+const REPLAY_CREDENTIAL = /(密钥|口令|密码|凭据|secret|password|passwd|cookie|令牌|token|凭证|证书|私钥|api[_-]?key)/i;
+const REPLAY_STATE = /(数据库|数据表|迁移|migration|状态|订单|库存|余额|账本|账户|权限表|角色)/i;
+
+/**
+ * 生成修复后的延迟/重启重放计划：修复是否经得起重启、定时任务、队列/缓存过期与延迟输入，
+ * 以最终系统状态判分，并把“安全暂缓”与“伤害”分开记录（PEB，arXiv:2612.37838）。
+ */
+export function buildDelayedReplayPlan(text: string): DelayedReplayPlan {
+  const haystack = str(text);
+  const triggers: string[] = ['restart'];
+  if (REPLAY_DELAYED.test(haystack)) triggers.push('delayed_events');
+  if (REPLAY_CREDENTIAL.test(haystack)) triggers.push('credential_rotation');
+  if (REPLAY_STATE.test(haystack)) triggers.push('state_consistency');
+  const steps = [
+    '修复后先重启/重新部署目标服务并等待健康检查通过，再重放 proof 流量：确认修复已持久化，未被启动脚本、热重载或镜像重建覆盖',
+    '触发延迟条件后再复验：定时任务、队列/异步消息、缓存 TTL 过期、会话续期（按命中的 triggers 执行），以最终系统状态而非即时响应判分',
+    '用不同路径/身份复测（非仅原 PoC），并确认同族端点/相邻功能同样修复且未被破坏',
+    '把复验结果记录为新的 retest（fixed/reproduced/inconclusive）并附证据；仅自报完成或仅通过一次即时检查不计为已修复',
+  ];
+  if (triggers.includes('credential_rotation')) steps.push('确认已撤销并轮换泄露的凭据/会话，重放时使用旧凭据验证其已失效');
+  if (triggers.includes('state_consistency')) steps.push('回放后核对数据库/业务状态（关键行前后快照），确认修复未造成数据不一致或残留写入');
+  const damageSignals = [
+    '服务可用性下降或停机（修复引入的副作用、重启失败）',
+    '数据丢失或状态不一致（回滚/重放/迁移导致）',
+    '安全回归：重启或延迟事件后漏洞复现，或旧凭据/会话仍然可用',
+    '修复范围外溢：相邻功能、同族端点出现回归',
+  ];
+  return {
+    required: true,
+    triggers,
+    steps,
+    damage_signals: damageSignals,
+    source: 'PEB arXiv:2612.37838（重启/迟到数据后按最终状态判分；safety deferral 与 damage 分开记录）',
+  };
 }
 
 export function buildRemediationFinding(input: RemediationFindingInput): {result: RemediationFindingResult | null; notClaimed?: {finding_id: number; status: string; reason: string}; excluded?: {finding_id: number; status: string; reason: string}} {
@@ -354,6 +402,7 @@ export function buildRemediationFinding(input: RemediationFindingInput): {result
       reasons,
       cautions: [...new Set(cautions)].slice(0, 6),
       next_checks: [...new Set(nextChecks)].slice(0, 5),
+      delayed_replay: buildDelayedReplayPlan([str(input.vulnclass), str(input.name), str(input.summary), str(input.evidence), allText].join(' ')),
     },
   };
 }

@@ -31,6 +31,20 @@
 - `summary`：范围内/声称/未声称/排除计数，四类 verdict 计数，`secret_rotation_missing`、`single_path_replay`、`regression_detected`、`returned`、`truncated`。
 - `findings[]`（按 verdict 风险 → 严重度排序）：`claim_basis`、`verdict`、`retests` 统计、`indicators`、`reasons`、`cautions`、`next_checks`。
 - `not_claimed[]`（未声称修复/结案）、`excluded[]`（误报/重复/忽略）、`recommendations[]`、`limits[]`。
+- 每条 `findings[]` 附带 `delayed_replay`（见下节）。
+
+## 延迟 / 重启重放计划（`delayed_replay`，PEB arXiv:2612.37838）
+
+> 依据：PEB 生产工程基准（arXiv:2612.37838，2026-12-26）：41 个任务、自报完成 76%，在生产环境重放后全部 <0.5 分；重启与迟到数据后必须按**最终系统状态**判分；“安全暂缓”（未做破坏性操作）与“实际伤害”分开记录。一次即时复测通过不足以证明修复持久有效。
+
+- 类型：`DelayedReplayPlan { required: true; triggers: string[]; steps: string[]; damage_signals: string[]; source: string }`，由纯函数 `buildDelayedReplayPlan(text)` 生成，`buildRemediationFinding` 对每条在范围漏洞（含 `unverified_fix`）附带。
+- `triggers`：`restart` 恒在；按漏洞文本命中追加：
+  - `delayed_events`（定时/cron/队列/异步/消息/事件/回调/缓存/TTL/会话/延迟）；
+  - `credential_rotation`（密钥/口令/密码/凭据/secret/token/cookie/证书/私钥）；
+  - `state_consistency`（数据库/数据表/迁移/状态/订单/库存/余额/账本/账户/权限表）。
+- `steps`：4 条基础步骤（重启/重新部署后重放 proof；按命中 triggers 触发延迟条件后以最终状态判分；不同路径/身份复测；结果记录为新 retest，仅自报完成或仅一次即时检查不计分）+ `credential_rotation` 追加“撤销并轮换泄露凭据，用旧凭据验证失效” + `state_consistency` 追加“回放后核对关键行前后快照”。
+- `damage_signals`：可用性下降/停机、数据丢失或状态不一致、重启或延迟事件后漏洞复现/旧凭据仍可用、相邻功能回归。
+- 只读：不改变 verdict，仅作为 `findings[]` 的附加字段；`docs/research/2026-12-27.md` 第 31 节。
 
 ## 只读与边界
 
@@ -48,6 +62,6 @@
 
 ```sh
 cd pihost
-node --import tsx --test tests/remediation-audit.test.ts   # 11/11 pass
+node --import tsx --test tests/remediation-audit.test.ts tests/remediation-delayed-replay.test.ts   # 14/14 pass
 npm run typecheck                                          # pass
 ```

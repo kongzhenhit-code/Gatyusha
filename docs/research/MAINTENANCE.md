@@ -77,6 +77,7 @@
 | OpenART (arXiv:2608.00677) 长程状态化 red teaming | 短轮注入测试低估持久状态操纵；污染经多步传播延迟触发 | `surface.long_horizon_state_propagation` 测试计划 + OpenART tripwire + 建议 |
 | arXiv:2612.40769（门抓 629/691 形式故障但仅 3/2862 语义故障；自指白名单） | 审计门“通过”被当作结论正确；缺已知坏输入的校准与自指风险登记 | `audit_gate_calibration`（6 门 × 12 夹具校准 + 门登记表 + drift 判定） |
 | ReHarness（2026-12：记忆只增不改会反复误导；反向修订补适用条件） | 经验被 contradicted 后未修订仍可用、缺适用条件、not_applicable 占比高、过期仍可用 | `audit_experience_hygiene`（7 种缺口码 + responsive_revisions + action） |
+| PEB (arXiv:2612.37838：自报完成 76% → 生产重放全 <0.5 分；重启/迟到数据后按最终状态判分；safety deferral 与 damage 分开) | 修复声明只经一次即时复测，未验证重启、延迟事件、凭据轮换后的持久状态 | `audit_remediation_claims` 输出 `delayed_replay`（triggers + 重放步骤 + damage_signals） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -91,7 +92,7 @@
 9. ~~已知漏洞库扩充 2026-11-18..12-26~~（已完成：17 条公告 / 16 组件）
 10. ~~PoC 独立回放报告/判定输入打包（DeepBinary/SEC-bench Pro：Judge 只见根因分析+回放日志，不看 PoC 源码；按根因操作去重而非易碎哈希）~~（已完成：`plan_poc_adjudication`）
 11. ~~长程状态传播用例（OpenART arXiv:2608.00677：median 97 tool calls，decoy/protected resource，状态快照前后对照）~~（已完成：`surface.long_horizon_state_propagation`）
-12. PEB（arXiv:2612.37838）：延迟/重启后复验与伤害分（safety deferral 与 damage 分开），为修复/复测声明审计补“重放后状态”维度
+12. ~~PEB（arXiv:2612.37838）：延迟/重启后复验与伤害分~~（已完成：`remediation.ts` `delayed_replay`，挂在 `audit_remediation_claims` 每条 finding 上）
 13. ~~ReHarness：经验/记忆条目的“适用条件”缺失与只增不改审计~~（已完成：`audit_experience_hygiene`）
 14. arXiv:2612.39883 record-anchored claims：报告引用记录与记录实际值一致性校验 / 判定契约提示
 15. 其他候选：把 `judge_packet`/判定结果回流 `finding_verifications`（需 DB 集成）
