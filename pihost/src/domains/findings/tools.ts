@@ -3,6 +3,7 @@ import {registerTool,type ToolContext} from '../tools/gate.ts';
 import {FindingReads} from './reads.ts';
 import {buildFindingFamilyReport,type FindingFamilyInput} from './family.ts';
 import {buildEvidenceAuditReport,type EvidenceAuditInput,type EvidenceBindingInput} from './evidence-audit.ts';
+import {buildVerificationMaturityReport,type MaturityFindingInput,type MaturityRetestInput} from './maturity.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -28,6 +29,20 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,EvidenceBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
   return buildEvidenceAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'assess_verification_maturity',description:'只读：按验证成熟度阶梯 L0–L6 汇总本任务及直接关联任务确认漏洞：L0 仅声明 → L1 有观察输出 → L2 可复现 → L3 有对照差分 → L4 独立复核 verified（认证/授权类必须先有对照差分）→ L5 至少一次独立复测 reproduced → L6 至少两次独立复测 reproduced；同时给出修复确认、下一等级缺口、风险排序与报告就绪度建议。不修改漏洞/复核/复测状态，不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'assess_verification_maturity');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildVerificationMaturityReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as MaturityFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const bindingsByFinding=new Map<number,EvidenceBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=bindingsByFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});bindingsByFinding.set(key,list);}
+  const retestRows=(await pool.query('SELECT finding_id,status,verdict,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const retestsByFinding=new Map<number,MaturityRetestInput[]>();
+  for(const r of retestRows){const key=Number(r.finding_id),list=retestsByFinding.get(key)??[];list.push({status:r.status,verdict:r.verdict,finished_at:r.finished_at});retestsByFinding.set(key,list);}
+  return buildVerificationMaturityReport(detail.map(f=>({...f,bindings:bindingsByFinding.get(Number(f.finding_id))??[],retests:retestsByFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }
