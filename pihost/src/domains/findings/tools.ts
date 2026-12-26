@@ -10,6 +10,7 @@ import {buildEvidenceAuthenticityReport,type AuthenticityFindingInput,type Authe
 import {buildBusinessLogicAuditReport,type BusinessLogicBindingInput,type BusinessLogicFindingInput} from './business-logic.ts';
 import {buildClaimGroundingReport,type ClaimGroundingBindingInput,type ClaimGroundingFindingInput} from './claim-grounding.ts';
 import {buildOracleAuditReport,type OracleBindingInput,type OracleFindingInput} from './oracles.ts';
+import {buildTaskAuditSummary,type TaskAuditBindingInput,type TaskAuditRetestInput,type TaskAuditFindingInput} from './task-audit.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -124,6 +125,23 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,OracleBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
   return buildOracleAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'summarize_task_audits',description:'只读：任务级证据审计统一摘要。对本任务及直接关联任务的发现一次性运行八个确定性只读审计——证据充分性、验证成熟度 L0–L6、发布前证据门、证据链真实性与时间线一致性、业务逻辑状态前提、结论-证据一致性、非 LLM 验证预言机、修复/复测声明——按发现聚合为风险分（0–100）、风险等级（high/medium/low/clean）、flags、成熟度/证据判决/预言机/修复判决与逐条 next_actions，输出按风险排序的复核队列、整体 overall_risk 与聚合建议。让维护者/规划者在报告前用一个工具定位最该补证的发现，再按 next_actions 调用对应 audit_* 查看详情。依据 ARTEX Lite、AIMultiple 24-LLM 基准、CyberPersistBench、I2R-Bench、CyberWarBench 与 Pentest-Swarm-AI。只读、不修改状态、不判误报、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'summarize_task_audits');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildTaskAuditSummary([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,evidence_version,created_at,report,report_status,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as TaskAuditFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.id AS binding_id,b.finding_id,b.role,b.note,b.created_at,s.id AS snapshot_id,s.source_traffic_id,s.captured_at,s.url,s.method,s.status,s.req_hash,s.resp_hash,s.req_len,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const retestRows=(await pool.query('SELECT id,finding_id,status,verdict,summary,evidence,notes,agent_key,conversation_id,created_at,started_at,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const verificationRows=(await pool.query('SELECT id,finding_id,state,evidence_version,summary,proof_ids,created_at,finished_at FROM finding_verifications WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const bindings=new Map<number,TaskAuditBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=bindings.get(key)??[];list.push({binding_id:b.binding_id,role:b.role,note:b.note,created_at:b.created_at,snapshot_id:b.snapshot_id,source_traffic_id:b.source_traffic_id,captured_at:b.captured_at,url:b.url,method:b.method,status:b.status,req_hash:b.req_hash,resp_hash:b.resp_hash,req_len:b.req_len,resp_len:b.resp_len});bindings.set(key,list);}
+  const retests=new Map<number,TaskAuditRetestInput[]>();
+  for(const r of retestRows){const key=Number(r.finding_id),list=retests.get(key)??[];list.push({id:r.id,status:r.status,verdict:r.verdict,summary:r.summary,evidence:r.evidence,notes:r.notes,agent_key:r.agent_key,conversation_id:r.conversation_id,created_at:r.created_at,started_at:r.started_at,finished_at:r.finished_at});retests.set(key,list);}
+  const verifications=new Map<number,TaskAuditFindingInput['verifications']>();
+  for(const v of verificationRows){const key=Number(v.finding_id),list=verifications.get(key)??[];list.push({id:v.id,state:v.state,evidence_version:v.evidence_version,summary:v.summary,proof_ids:v.proof_ids,created_at:v.created_at,finished_at:v.finished_at});verifications.set(key,list);}
+  return buildTaskAuditSummary(detail.map(f=>({...f,bindings:bindings.get(Number(f.finding_id))??[],retests:retests.get(Number(f.finding_id))??[],verifications:verifications.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }
