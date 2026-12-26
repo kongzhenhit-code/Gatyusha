@@ -7,6 +7,7 @@ import {buildVerificationMaturityReport,type MaturityFindingInput,type MaturityR
 import {buildRemediationAuditReport,type RemediationFindingInput,type RemediationRetestInput} from './remediation.ts';
 import {buildReportReadinessReport,type ReadinessFindingInput} from './readiness.ts';
 import {buildEvidenceAuthenticityReport,type AuthenticityFindingInput,type AuthenticityBindingInput,type AuthenticityRetestInput,type AuthenticityVerificationInput} from './authenticity.ts';
+import {buildBusinessLogicAuditReport,type BusinessLogicBindingInput,type BusinessLogicFindingInput} from './business-logic.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -88,6 +89,17 @@ export function registerFindingReadTools(pool:Pool):void{
   const verifications=new Map<number,AuthenticityVerificationInput[]>();
   for(const v of verificationRows){const key=Number(v.finding_id),list=verifications.get(key)??[];list.push({id:v.id,state:v.state,evidence_version:v.evidence_version,summary:v.summary,proof_ids:v.proof_ids,created_at:v.created_at,finished_at:v.finished_at});verifications.set(key,list);}
   return buildEvidenceAuthenticityReport(detail.map(f=>({...f,bindings:bindings.get(Number(f.finding_id))??[],retests:retests.get(Number(f.finding_id))??[],verifications:verifications.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'audit_business_logic_preconditions',description:'只读：业务逻辑类发现的状态前提对照审计。识别支付/退款/余额、优惠券/积分/价格、订单/库存、竞态/并发/幂等、流程状态机类确认漏洞，逐条检查是否写明：新的/已重置初始状态（非历史已退款订单）、状态前后具体变化（数值或 baseline+proof 差分）、正常流程/另一账号对照、外部实际影响与内部账本变化的边界；并按类别附加订单/支付状态、并发方式与次数、多账号/重复领取范围、库存数量前后值、状态转换顺序检查。输出 verdict（preconditions_documented/missing_preconditions）、缺失前提与补证建议。依据 AIMultiple（22/24 模型报告答案集外业务逻辑错误）与报告规范（内部账本变动不等同外部资金损失）。不修改任何状态、不自动判误报。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_business_logic_preconditions');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildBusinessLogicAuditReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,report,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as BusinessLogicFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,s.method,s.url,s.status,s.req_hash,s.resp_hash FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const byFinding=new Map<number,BusinessLogicBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,method:b.method,url:b.url,status:b.status,req_hash:b.req_hash,resp_hash:b.resp_hash});byFinding.set(key,list);}
+  return buildBusinessLogicAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }
