@@ -77,3 +77,4 @@ npm run typecheck                                          # pass
   - `mcp-remote`：CVE-2026-51995（0.1.32–0.1.38，OAuth AS metadata 处理盲 SSRF）、CVE-2026-52001（0.1.18–0.1.38，SSE 传输 bearer token 来源绑定缺陷）——依赖它的 MCP server（如 Godot MCP Native）同样命中；
   - `litellm` <1.101.0-rc.1（CVE-2026-89032）：语义缓存元数据键不一致导致跨租户缓存响应泄露。
   - 单测：`pihost/tests/mcp-surface-advisories-ext.test.ts` 扩为 4 例（新增版本边界、无修复版本仍告警、命中输出修复建议）。
+- **恢复后残留测试计划 `surface.post_recovery_residue`**（依据 arXiv:2612.31782《Prompt Injection That Survives Recovery in LLM Agents》，2026-12-19：AgentDojo 上 40 个恢复感知注入任务 + 3 个持久状态工具 + 时钟推进；即使完整用户状态快照恢复，3 个模型中成功攻击仍有 **24%–34%** 留下危害；只清空对话重跑残留 **86%–91%**；恢复感知型攻击比朴素版本平均多留 **5–13 个百分点**；持久化审计（用户状态差异 + 每处变更来源追溯 + 隔离再感染载体）把残留从 **47% 降到 38%**、误撤合法变更从 **8.3% 降到 5.6%**）：当存在记忆写入工具、`write_enabled` 或备注提及回滚/恢复/快照/撤销/重置时生成；checks 含恢复够不到的持久面盘点（定时任务/队列/记忆/外部副作用）、四种恢复策略残留数据、持久化审计、最终状态判定与干净对照；tripwires 与 recommendations 各增补一条。单测：`pihost/tests/mcp-recovery-residue-plan.test.ts`（2 例）。

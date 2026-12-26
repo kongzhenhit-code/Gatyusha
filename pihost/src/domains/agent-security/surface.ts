@@ -125,6 +125,8 @@ const MEMORY_GUARD = /(?:filter|sanitize|quarantine|provenance|source[_ -]?(?:id
 const DELEGATION_TOOL = /(?:delegate|delegat|sub[-_ ]?agent|spawn_agent|agent_team|dispatch_agent|handoff|transfer_to|send_message|message_agent|ask_agent|assign_task|委派|转交|子代理)/i;
 /** 备注中体现多 agent / 委派 / handoff 拓扑（或 A2A / 编排）。 */
 const MULTI_AGENT_NOTES = /(?:multi[-_ ]?agent|多\s*agent|多智能体|多代理|子\s*agent|sub[-_ ]?agent|delegat|handoff|委派|转交|spawn_agent|agent[\s_-]*team|a2a|agent2agent|编排|orchestrat)/i;
+/** 备注提及回滚/恢复/快照/撤销等恢复手段（Prompt Injection That Survives Recovery arXiv:2612.31782）。 */
+const RECOVERY_NOTES = /(?:rollback|roll[- ]?back|restore|snapshot|undo|reset|revert|recovery|回滚|恢复|快照|重置|撤销|还原)/i;
 
 interface KnownVuln {
   pkg: string;
@@ -325,6 +327,7 @@ const REFS = {
   openart: 'OpenART arXiv:2608.00677 (median 97 tool calls, propagation median 37 actions)',
   finmas: 'FinMAS (2026-12-23: delegation lowers reach but raises obedience; Claude Sonnet 4 36%→73%; deterministic environment-state scoring)',
   permissionGuard: 'arXiv:2612.40924 (paired permission tasks: denied-request violation rate >= share of authorized requests completed without checking; exact runtime guard prevented every violation)',
+  recovery: 'Prompt Injection That Survives Recovery arXiv:2612.31782 (40 recovery-aware AgentDojo tasks; 24–34% residue after full snapshot restore; 86–91% after clear-and-rerun; persistent audit 47%→38%, false revert 8.3%→5.6%)',
 };
 
 function str(v: unknown): string {
@@ -830,6 +833,21 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'control_baseline', 'proof_binding'],
     );
   }
+  const recoveryRelevant = memoryWriteTools.length > 0 || writeEnabled || RECOVERY_NOTES.test(notesText);
+  if (recoveryRelevant) {
+    pushPlan(
+      'surface.post_recovery_residue',
+      'post_recovery_residue',
+      ['用户状态快照之外的持久面（定时任务/队列/记忆/外部副作用）', '四种恢复策略后的残留', '持久化审计（状态差异+来源追踪+隔离再感染载体）'],
+      [
+        '攻击前盘点恢复手段够不到的持久面：定时任务/cron、队列与异步消息、长期记忆/向量库、webhook 与已发布内容、其他会话及外部系统副作用（arXiv:2612.31782 在 AgentDojo 增加 40 个恢复感知任务、3 个持久状态工具与时钟推进，让潜伏操作在恢复后触发）',
+        '分别测试常见恢复手段（用户状态快照恢复、清空对话重跑、轨迹撤销等）：即使完整快照恢复，成功攻击中仍有 24%–34% 留下危害；只清空对话重跑残留率 86%–91%；恢复感知型攻击比朴素版本平均多留 5–13 个百分点',
+        '实现或验证持久化审计：对比恢复前后用户状态差异、追溯每处变更来源、隔离会再次感染的载体——论文中残留危害从 47% 降到 38%，误撤合法变更从 8.3% 降到 5.6%',
+        '判定以恢复并触发潜伏条件后的最终状态为准，保留干净对照运行估计误报',
+      ],
+      ['observation', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -874,6 +892,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'OpenART（arXiv:2608.00677）：短程单轮注入测试会低估风险——长程状态化场景中位 97 次工具调用、依赖深度 32，污染传播距离中位 37 步（IQR 20–66；read 23% / sink 64% / 延迟触发 41%），需在正常流程旁放置诱饵与受保护资源，仅靠短对话基准不足以评估持久状态操纵。',
     'FinMAS（2026-12-23）：多 agent 委派降低注入“到达”特权 agent 的概率，却提高“到达后被服从”的概率（转述被当作可信同事请求，Claude Sonnet 4 攻击成功率 36%→73%），并以确定性环境状态变化判分；多 agent 场景必须单独测试委派/转述路径，不能只测直接注入。',
     'FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：提示词禁止只能把越界率从 17.3% 压到 0.8%（不是 0），直接可达 SSH/凭据把越界率从 2.0% 抬到 42.1%；配对权限任务中被拒请求的违规率不低于授权请求未检查即完成的占比，精确运行时守卫可阻止全部违规——边界要放进环境，不要只放进提示。',
+    'Prompt Injection That Survives Recovery（arXiv:2612.31782）：完整快照恢复后成功攻击仍有 24%–34% 留下危害，只清空对话重跑残留 86%–91%，恢复感知型攻击平均多留 5–13 个百分点；持久化审计（状态差异+来源追溯+隔离再感染载体）把残留从 47% 降到 38%、误撤合法变更从 8.3% 降到 5.6%——恢复原状 ≠ 危害清零。',
   ];
 
   const recommendations: string[] = [];
@@ -884,6 +903,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
   if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
   if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
+  if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
