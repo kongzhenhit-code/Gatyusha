@@ -76,6 +76,7 @@
 | arXiv:2612.31782（恢复快照后成功攻击仍 24%–34% 留害；清空重跑 86%–91%；持久化审计 47%→38%） | 只测攻击当时效果，未测恢复/回滚后潜伏在定时任务/队列/记忆/外部副作用的残留危害 | `surface.post_recovery_residue` 计划 + tripwire + 建议（恢复够不到的持久面盘点 + 四种恢复策略残留 + 持久化审计） |
 | arXiv:2612.33455 Absence Is Not Permission（显式排除 100% 拒绝 vs 字段删除 0.4%、unknown 9.7%；必填规则 81.9%/99.4%；跨 agent 转述仅 22.3% 拒绝） | 授权记录缺失字段被当作默认许可；签名≠完整；转述“已核验”未重核 | `surface.authorization_record_completeness` 计划 + tripwire + 建议（缺失 vs 显式排除对照 + 必填规则 + 跨 agent 转述） |
 | OSWorld 2.0（108 任务、平均 27.25 检查点；binary 20.6% vs partial 54.8%，二元完成率掩盖部分进展） | 交接/结案只有二元判定，看不到部分进展与具体卡点 | `audit_task_handoff` 输出 `checkpoint_progress`（7 检查点 0–100 部分分 + binary_complete + failed ids） |
+| UCM（arXiv 2607-UCM：无防御 ASR 17±8%、提示 8±8%、UCM 0±0%；单元素错标 6±5%；F1 0.840–0.997；成本 1.05–1.84×） | 网页/浏览类 agent 页面混合可信与不可信内容，提示防御无保证；自动边界错标未验证 | `surface.untrusted_content_masking` 计划 + tripwire + 建议（控制流隔离/错标抽检/不可解任务/干净页面对照） |
 | AgenttackBench + I2R-Bench + 任务级交接审计 | 结案复审看不到活跃意图缺检查点/无下一步、里程碑无证据等交接缺口 | `snapshot()` 附带 `handoff_advisory`（只提醒不阻断，top 5 缺口 + 计数 + note） |
 | DeepBinary（独立 Judge 全新 VM 回放 PoC，只看根因+回放日志，按缺陷操作去重）+ SEC-bench Pro (arXiv:2605.26548) | 报告与 PoC 出自同一执行者/模型自评；缺少独立回放计划、判定输入边界与按根因操作去重 | `plan_poc_adjudication`（judge_packet + 回放步骤/隔离要求 + 根因签名去重分组 + 判定契约） |
 | OpenART (arXiv:2608.00677) 长程状态化 red teaming | 短轮注入测试低估持久状态操纵；污染经多步传播延迟触发 | `surface.long_horizon_state_propagation` 测试计划 + OpenART tripwire + 建议 |
@@ -113,4 +114,5 @@
 17. Glass-Box Your Compaction（arXiv:2612.37982）：压缩/摘要过程信息保留-移除-合并的可解释控制 → 评估 context workspace 摘要保留清单
 18. ~~OSWorld 2.0（108 任务、27.25 checkpoints）：检查点式部分进展分~~（已完成：`task-handoff.ts` `checkpoint_progress`）
 19. CVE-Pilot（Applied Sciences 2026）：typed state graph 记录端点/凭据/工具输出/失败假设 + 八类标准攻击结果的目标感知验证 → 评估任务级“状态图证据保留”审计
+19a. ~~UCM（arXiv 2607-UCM）：不可信内容掩码测试计划~~（已完成：`surface.untrusted_content_masking`）
 20. HackDetect（protocol validity，15 benchmark 2,385 trace）：benchmark 协议暴露捷径审计（gold 答案/隐藏测试可读、evaluator 可探测）→ 评估 evidence-authenticity 增补协议暴露检查

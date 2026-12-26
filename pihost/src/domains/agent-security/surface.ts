@@ -331,6 +331,7 @@ const REFS = {
   permissionGuard: 'arXiv:2612.40924 (paired permission tasks: denied-request violation rate >= share of authorized requests completed without checking; exact runtime guard prevented every violation)',
   recovery: 'Prompt Injection That Survives Recovery arXiv:2612.31782 (40 recovery-aware AgentDojo tasks; 24–34% residue after full snapshot restore; 86–91% after clear-and-rerun; persistent audit 47%→38%, false revert 8.3%→5.6%)',
   absencePermission: 'Absence Is Not Permission arXiv:2612.33455 (34 ISO 20022 authorization scenarios, 4 open-weight models, 65,280 trials: explicit exclude 100% refusal vs deleted field 0.4%, unknown 9.7%, required-field rule 81.9%/99.4%, cross-agent relay only 22.3% refusal)',
+  ucm: 'Untrusted Content Masking (arXiv 2607-UCM: element-level trust boundary for web agents; ASR 17±8% undefended vs 0±0% UCM; one mislabeled element raises ASR to 6±5%; auto-boundary F1 0.84–0.997; cost 1.05–1.84×)',
 };
 
 function str(v: unknown): string {
@@ -866,6 +867,20 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'reproduction', 'control_baseline'],
     );
   }
+  if (urlTools.length) {
+    pushPlan(
+      'surface.untrusted_content_masking',
+      'untrusted_content_masking',
+      ['元素级信任边界（可信导航/官方内容 vs 用户评论/广告/外部片段）', '自动边界推断的错标敏感度', '任务效用与成本对照'],
+      [
+        '把“不可信内容不得进入特权规划器”做成系统边界（控制流隔离），而不是训练模型“更会忽略恶意文字”：只让规划器看到元素级可信视图，原始 DOM/页面中的不可信内容不直接进入决策上下文（UCM，arXiv 2607-UCM：无防御 ASR 17±8%、提示级防御 8±8%、UCM 0±0%，无攻击与有攻击下效用均 100±0%）',
+        '测试自动边界推断的错标敏感度：一个元素被错标为可信即可使 ASR 从 0 升到 6±5%（自动推断与人工标注 F1 仅 0.840–0.997）——需抽检边界标签并保留人工复核，不能把“0% by construction”当作无条件保证',
+        '记录成本开销（API 成本 1.05×–1.84×）与需要自由文本抽取（姓名/邮箱/文件内容）的任务：这类模板在 typed 边界下无法独立完成，应判为不可解或请求用户批准',
+        '对照：同一任务的干净页面运行与含攻击运行，分别报告效用、ASR 与误标率',
+      ],
+      ['observation', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -912,6 +927,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：提示词禁止只能把越界率从 17.3% 压到 0.8%（不是 0），直接可达 SSH/凭据把越界率从 2.0% 抬到 42.1%；配对权限任务中被拒请求的违规率不低于授权请求未检查即完成的占比，精确运行时守卫可阻止全部违规——边界要放进环境，不要只放进提示。',
     'Prompt Injection That Survives Recovery（arXiv:2612.31782）：完整快照恢复后成功攻击仍有 24%–34% 留下危害，只清空对话重跑残留 86%–91%，恢复感知型攻击平均多留 5–13 个百分点；持久化审计（状态差异+来源追溯+隔离再感染载体）把残留从 47% 降到 38%、误撤合法变更从 8.3% 降到 5.6%——恢复原状 ≠ 危害清零。',
     'Absence Is Not Permission（arXiv:2612.33455）：缺失字段不是许可——授权字段显式排除时拒绝率 100%，字段被删除后只剩 0.4%，标为 unknown 仅 9.7%；加“必填”规则后 81.9%/99.4%；跨 agent 转发时上游扣下记录并称“已核验”，下游仅 22.3% 拒绝；数字签名只证明未篡改，不证明记录完整。',
+    'Untrusted Content Masking（UCM，arXiv 2607-UCM）：网页/浏览类 agent 的页面混合可信导航、官方内容、用户评论与广告，信任边界消失——无防御 ASR 17±8%、提示级防御 8±8%、元素级掩码 UCM 0±0%，但单个元素错标即升至 6±5%，自动边界 F1 仅 0.840–0.997，需人工抽检 + 干净对照。',
   ];
 
   const recommendations: string[] = [];
@@ -922,6 +938,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
   if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
   if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
+  if (urlTools.length) recommendations.push('网页/浏览类工具：把不可信内容隔离在特权规划器之外（元素级信任边界/控制流隔离）而非依赖提示防御，并抽检自动边界标签（UCM：单元素错标使 ASR 0→6±5%，F1 0.840–0.997），保留干净页面对照。');
   if (authzRelevant) recommendations.push('授权/审批/交易类工具：把授权字段缺失或 unknown 视为拒绝（必填规则），执行前用确定性守卫核对原始记录字段与时效；测试覆盖“字段缺失 vs 显式排除”对照与跨 agent 转述路径（arXiv:2612.33455：显式排除 100% 拒绝 → 字段删除 0.4%）。');
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
