@@ -51,17 +51,17 @@
 | 2026-12-12 九套 AI 渗透工具横评 | 同族漏洞重复发现/重复验证推高 token | `list_finding_families`（同族归并） |
 | ARTEX Lite (arXiv:2612.23195) | 引文真实但无证据支持；认证/授权缺对照请求 | `audit_finding_evidence`（证据充分性审计） |
 | AIMultiple 24-LLM 基准 | 无证明的发现不可计入 | 证据检查项 + proof 绑定评分 |
-| AgenttackBench (arXiv:2612.30825) | 干扰导致停滞、提前声称完成 | 进展/停滞感知收敛（backlog） |
-| I2R-Bench (arXiv:2612.21683) | 利用成功幻觉、无效恢复循环 | 幻觉成功检测 + 停滞退出（backlog） |
-| CyberPersistBench (arXiv:2609.36573) | 自证通过 ≠ 原生校验 | 验证成熟度阶梯（backlog） |
-| KTH/FOI 人类基准 (arXiv:2612.08464) | 无进展仍烧预算 | 进展感知收敛/停止条件（backlog） |
+| sekin.in 验证门槛 | 正常响应/错误页被当作证据 | `diff_finding_traffic`（baseline vs proof 结构化差分） |
+| AgenttackBench (arXiv:2612.30825) | 干扰导致停滞、提前声称完成 | `audit_task_progress`（进展/停滞审计、提前完成风险） |
+| I2R-Bench (arXiv:2612.21683) | 利用成功幻觉、无效恢复循环 | `audit_finding_evidence` + `audit_task_progress`（无产出连击/停滞） |
+| CyberPersistBench (arXiv:2609.36573) | 自证通过 ≠ 原生校验 | `assess_verification_maturity`（L0–L6 验证成熟度阶梯） |
+| KTH/FOI 人类基准 (arXiv:2612.08464) | 无进展仍烧预算 | `audit_task_progress`（停滞阈值/收束建议） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
-1. 进展感知收敛/停滞退出（AgenttackBench + KTH 24h no-progress + I2R 无效循环）
-2. 验证成熟度阶梯（CyberPersistBench L1–L6）
-3. baseline/proof 绑定流量的结构化响应差分
-4. 长程上下文交接（CHAP 式 handoff）
-5. AI Agent / MCP 攻击面测试 Skill（GaleOps 12-26：MCP/Tool/Agent CVE 98 条）
-6. 报告发布前证据门提醒（与 report-quality/checkFindingReport 联动）
-7. 业务状态前提对照清单（支付/退款/竞态）
+1. 报告发布前证据门提醒（evidence-audit + diff + maturity 联动 report-quality/report-jobs，仅提醒/标注不自动改状态）
+2. 长程上下文交接（CHAP 式 handoff）
+3. AI Agent / MCP 攻击面测试 Skill（GaleOps 12-26：MCP/Tool/Agent CVE 98 条）
+4. 业务状态前提对照清单（支付/退款/竞态）
+5. 将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据
+6. 复测/复核证据的防伪造审计（哈希链、会话来源校验）
