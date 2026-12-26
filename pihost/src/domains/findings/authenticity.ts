@@ -72,22 +72,41 @@ export interface AuthenticityFindingInput {
 
 export type AuthenticitySeverity = 'high' | 'medium' | 'low';
 
+export type AuthenticityAnomalyCode =
+  | 'future_timestamp'
+  | 'binding_before_capture'
+  | 'retest_time_reversed'
+  | 'retest_evidence_missing'
+  | 'retest_without_conversation'
+  | 'retest_duplicate_evidence'
+  | 'retest_agent_unexpected'
+  | 'baseline_proof_identical'
+  | 'baseline_proof_same_response'
+  | 'proof_evidence_reused'
+  | 'stale_verification';
+
 export interface AuthenticityAnomaly {
-  code:
-    | 'future_timestamp'
-    | 'binding_before_capture'
-    | 'retest_time_reversed'
-    | 'retest_evidence_missing'
-    | 'retest_without_conversation'
-    | 'retest_duplicate_evidence'
-    | 'retest_agent_unexpected'
-    | 'baseline_proof_identical'
-    | 'baseline_proof_same_response'
-    | 'proof_evidence_reused'
-    | 'stale_verification';
+  code: AuthenticityAnomalyCode;
   severity: AuthenticitySeverity;
   detail: string;
+  /** 最小修复指引（只读建议；不自动修改任何记录）。 */
+  fix: string;
 }
+
+/** 每种异常的最小修复指引（确定性文案）。 */
+export const ANOMALY_FIXES: Record<AuthenticityAnomalyCode, string> = {
+  future_timestamp: '核对服务器/本机时钟与时间戳来源；重新采集流量或重建记录，使捕获/完成时间不晚于当前时间。',
+  binding_before_capture: '按“先捕获流量再绑定”的顺序重新绑定已存在的快照（captured_at 应早于绑定创建时间），不要手工回填早于捕获的创建时间。',
+  retest_time_reversed: '核对复测的 started_at/created_at 与 finished_at；以实际会话时间重新提交复测记录。',
+  retest_evidence_missing: '补全复测证据（evidence >= 40 字符的实际请求/响应/输出摘要）与 summary；无证据的复测结论不纳入成熟度。',
+  retest_without_conversation: '为复测创建独立会话并记录 conversation_id，确保复测可追溯到独立执行上下文。',
+  retest_duplicate_evidence: '为每次复测写入各自实际观察到的请求/响应差异，不要复制粘贴同一证据文本。',
+  retest_agent_unexpected: '确认复测由独立复测角色（agent_key=retester）执行，而不是原验证 agent 自证。',
+  baseline_proof_identical: 'baseline 与 proof 请求/响应完全相同：更换真正去除权限/载荷的对照请求（不同身份/参数）并重新采集 proof 流量，再用 diff_finding_traffic 核对差异。',
+  baseline_proof_same_response: 'baseline 与 proof 响应相同：确认对照请求是否真正去除了权限或载荷，必要时换端点/身份重新取证。',
+  proof_evidence_reused: '同一 proof 快照/响应被多个漏洞共用：为每个漏洞绑定各自独立的验证流量快照，避免一份流量支撑多个结论。',
+  stale_verification: '让复核状态与复核记录一致：对当前 evidence_version 重新发起并完成独立复核，或把 verification_status 同步为与实际复核记录一致的值；旧版本复核不计入。',
+};
 
 export interface AuthenticityFindingResult {
   finding_id: number;
@@ -100,6 +119,8 @@ export interface AuthenticityFindingResult {
   verdict: 'intact' | 'review';
   counts: {bindings: number; baseline: number; proof: number; verification: number; retests_completed: number; verifications: number};
   anomalies: AuthenticityAnomaly[];
+  /** 由异常映射的最小修复指引（去重、最多 6 条，只读建议）。 */
+  next_checks: string[];
 }
 
 export interface EvidenceAuthenticityReport {
@@ -216,7 +237,8 @@ export function buildEvidenceAuthenticityReport(
     const retests = Array.isArray(raw.retests) ? raw.retests : [];
     const verifications = Array.isArray(raw.verifications) ? raw.verifications : [];
     const anomalies: AuthenticityAnomaly[] = [];
-    const add = (code: AuthenticityAnomaly['code'], severity: AuthenticitySeverity, detail: string) => anomalies.push({code, severity, detail});
+    const add = (code: AuthenticityAnomalyCode, severity: AuthenticitySeverity, detail: string, fix?: string) =>
+      anomalies.push({code, severity, detail, fix: fix ?? ANOMALY_FIXES[code]});
 
     // 1) 时间线：未来时间（捕获时间、绑定创建时间、复测完成时间）。
     for (const b of bindings) {
@@ -303,15 +325,15 @@ export function buildEvidenceAuthenticityReport(
     if (status === 'verified') {
       if (!verifiedRows.length) {
         staleVerification = true;
-        add('stale_verification', 'high', 'verification_status=verified 但没有 state=verified 的复核记录（无法追溯独立复核来源）');
+        add('stale_verification', 'high', 'verification_status=verified 但没有 state=verified 的复核记录（无法追溯独立复核来源）', '缺少独立复核记录：对当前 evidence_version 发起并完成一次独立复核（finding verification），或把 verification_status 改回与实际记录一致。');
       } else if (Number.isSafeInteger(currentVersion) && currentVersion > 0 && !verifiedRows.some((v) => Number(v.evidence_version) === currentVersion)) {
         staleVerification = true;
-        add('stale_verification', 'high', `verification_status=verified 但已通过的复核记录针对旧证据版本（当前 evidence_version=${currentVersion}，复核版本 ${verifiedRows.map((v) => str(v.evidence_version)).join(', ')}）`);
+        add('stale_verification', 'high', `verification_status=verified 但已通过的复核记录针对旧证据版本（当前 evidence_version=${currentVersion}，复核版本 ${verifiedRows.map((v) => str(v.evidence_version)).join(', ')}）`, '复核针对旧证据版本：对当前 evidence_version 重新发起独立复核并读取最新证据；旧版本复核不能支撑当前报告。');
       }
     } else if (verifiedRows.length > 0) {
       // 存在已验证记录但状态未同步为 verified：提示状态可能过时
       staleVerification = true;
-      add('stale_verification', 'medium', `存在 state=verified 的复核记录，但 finding.verification_status=${status}：状态可能未同步`);
+      add('stale_verification', 'medium', `存在 state=verified 的复核记录，但 finding.verification_status=${status}：状态可能未同步`, '存在已验证记录但 verification_status 未同步：确认复核版本与当前 evidence_version 一致后，把 verification_status 更新为 verified。');
     }
 
     anomalies.sort((a, b) => ANOMALY_RANK[a.severity] - ANOMALY_RANK[b.severity] || a.code.localeCompare(b.code));
@@ -336,6 +358,7 @@ export function buildEvidenceAuthenticityReport(
         verifications: verifiedRows.length,
       },
       anomalies: unique,
+      next_checks: [...new Set(unique.map((a) => a.fix))].slice(0, 6),
     });
   }
 

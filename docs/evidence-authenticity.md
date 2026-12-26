@@ -51,3 +51,13 @@ cd pihost
 node --import tsx --test tests/evidence-authenticity.test.ts   # 10/10 pass
 npm run typecheck                                              # pass
 ```
+
+## 最小修复指引（next_checks / anomaly.fix）
+
+- 每条异常 `AuthenticityAnomaly` 新增 `fix: string`（确定性最小修复步骤），每条发现新增 `next_checks: string[]`（按异常去重、最多 6 条）。
+- `ANOMALY_FIXES` 覆盖全部 11 种异常码；`stale_verification` 三种子情形给出不同指引：
+  - 无 state=verified 复核记录：对当前 evidence_version 发起并完成独立复核，或把 verification_status 改回与实际记录一致；
+  - 复核针对旧证据版本：对当前 evidence_version 重新发起独立复核并读取最新证据，旧版本复核不能支撑当前报告；
+  - 有已验证记录但状态未同步：确认版本一致后把 verification_status 更新为 verified。
+- 只读建议：不自动修改 findings / finding_verifications / finding_retests；`summarize_task_audits` 的 `authenticity_review` next_actions 已改用 `fix` 文本。
+- 单测：`pihost/tests/authenticity-fix-guidance.test.ts`（4 例）。

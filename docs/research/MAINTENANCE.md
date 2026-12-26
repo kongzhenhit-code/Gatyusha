@@ -67,6 +67,7 @@
 | 八个 audit_* 报告需逐个调用并人工合并 | 多维度证据风险分散在各工具输出，报告前难定位最该补证的发现 | `summarize_task_audits`（任务级聚合风险分/flag/队列/next_actions） |
 | Pentest-Swarm-AI（non-LLM 预言机）+ 证据门清单 | 证据门 checklist 缺“是否有非 LLM 预言机确认”维度，结论性证据可绕过门 | 证据门新增 `oracle_confirmation` 检查 + `missing_oracle_confirmation` blocker + 弱预言机提醒 |
 | sekin.in 验证门槛（对照请求必须产生差异）+ 证据审计限制 | baseline 与 proof 绑定存在但响应完全相同（同一页面）被当作有效对照 | `evidence-audit` 增加 baseline/proof 结构化响应差分 `control_diff` / `structured_diff` |
+| ARTEX Lite + CyberPersistBench（证据链可信度） | 真实性审计只报异常 detail，缺少可执行的最小修复步骤 | `ANOMALY_FIXES` + `anomaly.fix` + `next_checks`（stale_verification 三分支指引） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -74,6 +75,6 @@
 2. ~~将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据~~（已完成：baseline/proof 快照元数据 `control_diff` + `structured_diff` 差分源 + 完全一致对照判无效）
 3. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
 4. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
-5. 复核状态/证据版本的自动修复建议（authenticity 已检测 stale_verification，考虑补最小修复指引）
+5. ~~复核状态/证据版本的自动修复建议~~（已完成：`ANOMALY_FIXES` + `anomaly.fix` + `next_checks`，stale_verification 三分支独立指引）
 6. ~~对 audit_* 结果做任务级统一摘要~~（已完成：`summarize_task_audits`，14 种 flag + 风险分 0–100 + 优先级队列）
 7. ~~预言机缺口与证据门联动~~（已完成：`oracle_confirmation` checklist + `missing_oracle_confirmation` blocker + 弱预言机提醒）

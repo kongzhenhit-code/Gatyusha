@@ -379,7 +379,7 @@ export function buildTaskAuditSummary(inputs: TaskAuditFindingInput[], limit = T
     }
 
     if (au?.verdict === 'review') {
-      push('authenticity_review', ...au.anomalies.slice(0, 2).map((a) => `真实性异常（${a.code}）：${a.detail}`));
+      push('authenticity_review', ...au.anomalies.slice(0, 2).map((a) => `真实性异常（${a.code}）：${a.fix}`));
     }
 
     if (bl?.verdict === 'missing_preconditions') {
