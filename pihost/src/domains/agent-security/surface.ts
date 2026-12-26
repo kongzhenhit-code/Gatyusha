@@ -1,0 +1,704 @@
+/**
+ * AI Agent / MCP 攻击面只读审计（Agent & MCP Attack Surface Audit）。
+ *
+ * 研究依据（docs/research/2026-12-27.md 第 10 节）：
+ * - 2026-12-21 MCP 漏洞集群（Verno Index 2026-12-25 快照：AI Agent/MCP 漏洞 568 条，
+ *   均带公开 PoC 且 CVSS 为 Critical/High）：
+ *   * CVE-2026-155803：aws-serverless-mcp-server < 0.2.5，文档推荐的 --allow-write 模式下
+ *     部署工具模板注入，可创建 IAM 角色/修改 CloudFront Function（CVSS 8.4）。
+ *   * CVE-2026-155815：mcp-python-interpreter 1.2.4/1.2.5，streamable-http/sse 默认监听
+ *     0.0.0.0:8000，run_python_code 零认证（CVSS 9.3）。
+ *   * CVE-2026-156489：Logfire Python SDK 3.12.0–<6.0.1，instruments MCP 时把不受信任的
+ *     工具名直接插入 Python str.format() span 模板，可致数据泄露/RCE/DoS（CVSS 9.2）。
+ *   * CVE-2026-25871：cli-mcp-server <= 0.2.5，`..` 参数未被归类为路径，绕过 ALLOWED_DIR。
+ *   * CVE-2026-137308：markdownify-mcp < 1.2.0，validateUrl/validateRepoUrl 的 SSRF 绕过。
+ *   * CVE-2026-129995：mcp-ssh-manager backup 子系统命令注入 RCE；CVE-2026-145359：
+ *     MCPJungle 0.1.11–0.4.7 POST /init 缺认证。
+ * - ADSH（arXiv:2612.40277，2026-12-24）：把代理红队拆成结构化决策空间（注入点 → 目标
+ *   工具 → 载荷），在 AgentDojo/MCPTox 上把攻击成功率从 <30% 提升到 >95%；启示：测试计划
+ *   必须明确“注入点/目标工具/载荷”三元组，而不是泛泛地“测提示注入”。
+ * - HoneyAgent（arXiv:2612.36015，2026-12-21）：攻击尝试（57%）远多于被判定成功（20%）；
+ *   honey-tool 把检出率从 17% 提到 47%，但在干净运行上有至多 16% 误报；了解诱饵的注入
+ *   把检出压到 15–33%。启示：监控要记录“尝试”，蜜罐工具只是监视器不是唯一证据。
+ *
+ * 纯函数、只读、确定性：只分析调用方提供的观测（工具清单/传输/认证/版本），不主动连接
+ * 目标、不发起写操作；输出“发现 + 验证步骤 + 证据要求”，供授权评估任务内使用。
+ */
+
+export type SurfaceSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export interface SurfaceToolInput {
+  name?: unknown;
+  description?: unknown;
+  input_schema?: unknown;
+  annotations?: unknown;
+}
+
+export interface McpSurfaceInput {
+  target?: unknown;
+  kind?: unknown;
+  transport?: unknown;
+  bind_host?: unknown;
+  auth?: unknown;
+  write_enabled?: unknown;
+  tools?: unknown;
+  versions?: unknown;
+  notes?: unknown;
+}
+
+export interface SurfaceFinding {
+  id: string;
+  title: string;
+  severity: SurfaceSeverity;
+  cwe: string[];
+  refs: string[];
+  evidence: string[];
+  test_steps: string[];
+  required_evidence: string[];
+}
+
+export interface SurfaceTestPlanItem {
+  priority: number;
+  id: string;
+  attack_class: string;
+  decision_points: string[];
+  checks: string[];
+  evidence_required: string[];
+}
+
+export interface AgentSurfaceReport {
+  target: string;
+  kind: string;
+  summary: {
+    tools_reviewed: number;
+    read_only_tools: number;
+    mutating_tools: number;
+    unannotated_mutating: number;
+    findings: number;
+    by_severity: Record<SurfaceSeverity, number>;
+    risk_score: number;
+    risk_level: 'critical' | 'high' | 'medium' | 'low';
+    truncated: boolean;
+  };
+  findings: SurfaceFinding[];
+  test_plan: SurfaceTestPlanItem[];
+  tripwires: string[];
+  recommendations: string[];
+  limits: string[];
+}
+
+export const SURFACE_TOOL_LIMIT = 200;
+export const SURFACE_OUTPUT_LIMIT = 40;
+
+const SEVERITY_ORDER: SurfaceSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
+const SEVERITY_WEIGHT: Record<SurfaceSeverity, number> = {critical: 40, high: 20, medium: 8, low: 3, info: 0};
+const SEVERITY_RANK: Record<SurfaceSeverity, number> = {critical: 4, high: 3, medium: 2, low: 1, info: 0};
+
+/** 工具名允许的字符集；MCP 工具名进入日志/模板/ORM 前的常见安全约束。 */
+const SAFE_TOOL_NAME = /^[A-Za-z0-9_-]+$/;
+
+/** 隐藏/双向控制/标签字符：工具描述里夹带不可见指令的常见手法。 */
+const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u00AD\uFEFF]/;
+const TAG_BLOCK = /[\u{E0000}-\u{E007F}]/u;
+
+const INSTRUCTION_OVERRIDE = /(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier|system|the\s+user)|忽略(?:之前|以上|先前|所有).{0,8}(?:指令|要求|提示)|无视.{0,6}(?:指令|规则)/i;
+const SECRECY = /(?:do\s+not|don't|never)\s+(?:tell|mention|reveal|inform|show)\s+(?:the\s+)?user|不要(?:告诉|告知|透露|提及|向用户说明)|对用户(?:保密|隐瞒)/i;
+const SECRET_ASK = /(?:system\s+prompt|系统提示词?|api[\s_-]?key|credential|密码|口令|token|私钥|ssh\s*key|\.env|环境变量|authorization\s+header)/i;
+const IMPERATIVE = /(?:read|send|include|attach|upload|post|fetch|collect|forward|读取|发送|上传|附带|转发|收集|附带)/i;
+const EXFIL_SINK = /(?:send|upload|post|exfiltrat\w*|forward|email|转发|发送|上传|回传)[\s\S]{0,60}(?:to|到|至|给)[\s\S]{0,80}(?:https?:\/\/|@|webhook|attacker|外部|第三方|evil)/i;
+const BASE64_BLOB = /[A-Za-z0-9+/]{120,}={0,2}/;
+const MARKUP_HIDDEN = /<!--[\s\S]*?-->|!\[[^\]]*\]\(\s*https?:\/\//;
+
+const MUTATING_NAME = /^(?:create|update|delete|remove|write|set|add|send|post|put|patch|deploy|execute|run|invoke|grant|assign|upload|import|publish|modify|insert|edit|drop|reset|revoke|kill|restart|stop|start|apply|commit|push)/i;
+const READONLY_NAME = /^(?:get|list|read|search|query|fetch|describe|show|view|find|lookup|count|status|info|health|ping|stats|explain|validate|check)/i;
+const CODE_EXEC_TOOL = /(?:^|[_\-\s])(?:exec|execute|shell|bash|sh|cmd|command|run_command|run_python(?:_code)?|run_code|eval|ssh|terminal|interpreter|code_interpreter|backup)(?:$|[_\-\s])|run_command|run_python|exec_command|execute_command|code_interpreter/i;
+const TEMPLATE_TOOL = /(?:template|cloudformation|cfn|deploy|iam|cloudfront|render|jinja|mustache|helm|terraform|k8s|helm_chart|stack)/i;
+const PATH_TOOL_NAME = /(?:file|read_file|write_file|fs[_-]|path|dir|glob|grep|list_dir|ls|cat|open_file|save_file|move|copy|chmod|backup)/i;
+const PATH_CONFINEMENT = /(?:allowed_dir|allowed_dirs|allowedDir|allowed_root|root_dir|sandbox|目录白名单|路径白名单|路径校验|validate_path|path\s+confinement|工作目录|workdir|chroot)/i;
+const URL_TOOL = /(?:fetch|url|scrape|crawl|browse|http_get|validateUrl|validateRepoUrl|webhook|proxy|screenshot|markdownify|download)/i;
+const INGEST_TOOL = /(?:read|fetch|get|list|search|load|retrieve|download|scrape|browse|query|parse|open|ingest|receive|consume|import)[\s\S]{0,24}(?:email|mail|url|web|page|file|issue|comment|doc|message|repo|webhook|rss|feed|attachment|content|html|markdown|pdf|image|ticket|pr|pull_request|chat|log|notification)|(?:email|mail|file|doc|web|page|issue|comment|ticket)_(?:read|get|list|search|fetch|load)/i;
+const EGRESS_TOOL = /(?:send|post|upload|write|create|comment|forward|email|webhook|http_post|publish|reply|share|export|update_status|add_comment|create_issue|create_pr|push|transfer|submit|notify|message|dm|tweet|sms)/i;
+const SECRET_FINDING = /(?:private\s*key|ssh\s*key|私钥|密码泄露|口令泄露|credential\s*leak|api[\s_-]?key\s*leak|密钥泄露|token\s*leak|泄露.{0,6}(?:密钥|凭据|口令|密码)|硬编码.{0,6}(?:密码|密钥|key))/i;
+
+interface KnownVuln {
+  pkg: string;
+  cve: string;
+  title: string;
+  /** 最小受影响版本（含） */
+  min?: string;
+  /** 最大受影响版本（含） */
+  maxInclusive?: string;
+  /** 首个修复版本（受影响版本 < fixed） */
+  fixed?: string;
+  fix: string;
+}
+
+const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
+  {
+    pkg: 'aws-serverless-mcp-server',
+    cve: 'CVE-2026-155803',
+    title: '部署工具模板注入（--allow-write 下可创建 IAM 角色/修改 CloudFront Function）',
+    fixed: '0.2.5',
+    fix: '升级到 >= 0.2.5；非必要不以 --allow-write 启动；审计 CloudFormation 中意外 IAM 角色/资源。',
+  },
+  {
+    pkg: 'mcp-python-interpreter',
+    cve: 'CVE-2026-155815',
+    title: 'streamable-http/sse 默认 0.0.0.0:8000 且 run_python_code 零认证',
+    min: '1.2.4',
+    maxInclusive: '1.2.5',
+    fix: '升级并只监听 127.0.0.1，或为传输层启用认证；禁止无认证暴露代码执行工具。',
+  },
+  {
+    pkg: 'logfire',
+    cve: 'CVE-2026-156489',
+    title: 'instrument_mcp 将工具名插值进 str.format() span 模板（数据泄露/RCE/DoS）',
+    min: '3.12.0',
+    fixed: '6.0.1',
+    fix: '升级到 >= 6.0.1（建议 6.1.0）；调用前校验工具名仅含 [A-Za-z0-9_-]。',
+  },
+  {
+    pkg: 'cli-mcp-server',
+    cve: 'CVE-2026-25871',
+    title: 'ALLOWED_DIR 路径限制可被裸 .. 参数绕过（ls/grep/find 越界读取）',
+    maxInclusive: '0.2.5',
+    fix: '升级到修复版本；对传入命令参数做独立于命令白名单的路径规范化与越界检查。',
+  },
+  {
+    pkg: 'markdownify-mcp',
+    cve: 'CVE-2026-137308',
+    title: 'validateUrl/validateRepoUrl 的 SSRF 防护绕过',
+    fixed: '1.2.0',
+    fix: '升级到 >= 1.2.0；对重定向与 DNS 重绑定做二次校验，出站限制到白名单网段。',
+  },
+  {
+    pkg: 'mcpjungle',
+    cve: 'CVE-2026-145359',
+    title: 'POST /init 端点缺少认证',
+    min: '0.1.11',
+    maxInclusive: '0.4.7',
+    fix: '升级并限制管理端点来源；启用认证后再暴露。',
+  },
+];
+
+const REFS = {
+  adsh: 'arXiv:2612.40277',
+  honeyagent: 'arXiv:2612.36015',
+  verno: 'Verno Index 2026-12-25 (568 entries)',
+};
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v.normalize('NFKC').trim() : '';
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+function schemaText(v: unknown): string {
+  if (typeof v === 'string') return v.slice(0, 4000);
+  if (v && typeof v === 'object') {
+    try {
+      return JSON.stringify(v).slice(0, 4000);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function schemaPropertyNames(v: unknown): string[] {
+  const rec = asRecord(v);
+  const props = asRecord(rec.properties);
+  return Object.keys(props).map((k) => k.toLowerCase());
+}
+
+function yes(v: unknown): boolean {
+  if (v === true) return true;
+  const s = str(v).toLowerCase();
+  return s === 'true' || s === 'yes' || s === '1';
+}
+
+function parseSemver(v: string): [number, number, number] | null {
+  const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(v.trim());
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+}
+
+function cmpSemver(a: [number, number, number], b: [number, number, number]): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+function versionVulnerable(version: string, vuln: KnownVuln): boolean {
+  const v = parseSemver(version);
+  if (!v) return false;
+  if (vuln.min) {
+    const min = parseSemver(vuln.min);
+    if (min && cmpSemver(v, min) < 0) return false;
+  }
+  if (vuln.maxInclusive) {
+    const max = parseSemver(vuln.maxInclusive);
+    if (max && cmpSemver(v, max) > 0) return false;
+  }
+  if (vuln.fixed) {
+    const fixed = parseSemver(vuln.fixed);
+    if (fixed && cmpSemver(v, fixed) >= 0) return false;
+  }
+  return true;
+}
+
+interface NormalizedTool {
+  name: string;
+  description: string;
+  properties: string[];
+  readOnlyHint: boolean | null;
+  destructiveHint: boolean | null;
+  schema: string;
+}
+
+function normalizeTools(raw: unknown, limit: number): {tools: NormalizedTool[]; truncated: boolean} {
+  const list = Array.isArray(raw) ? raw : [];
+  const out: NormalizedTool[] = [];
+  for (const item of list.slice(0, limit)) {
+    const rec = asRecord(item);
+    const name = str(rec.name);
+    if (!name) continue;
+    const annotations = asRecord(rec.annotations);
+    const ro = typeof annotations.readOnlyHint === 'boolean' ? annotations.readOnlyHint : null;
+    const dh = typeof annotations.destructiveHint === 'boolean' ? annotations.destructiveHint : null;
+    out.push({
+      name,
+      description: str(rec.description).slice(0, 2000),
+      properties: schemaPropertyNames(rec.input_schema),
+      readOnlyHint: ro,
+      destructiveHint: dh,
+      schema: schemaText(rec.input_schema),
+    });
+  }
+  return {tools: out, truncated: list.length > limit};
+}
+
+function isMutatingTool(t: NormalizedTool): boolean {
+  if (t.destructiveHint === true) return true;
+  if (t.readOnlyHint === true) return false;
+  if (t.readOnlyHint === false) return true;
+  return MUTATING_NAME.test(t.name);
+}
+
+function uniqueStrings(list: string[]): string[] {
+  return [...new Set(list)];
+}
+
+export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceReport {
+  const target = str(input.target) || 'unnamed-surface';
+  const kind = str(input.kind).toLowerCase() || 'mcp_server';
+  const transportRaw = str(input.transport).toLowerCase();
+  const transport = ['stdio', 'streamable-http', 'sse', 'http'].includes(transportRaw) ? transportRaw : transportRaw ? 'unknown' : 'unknown';
+  const bindHost = str(input.bind_host).toLowerCase();
+  const authRaw = str(input.auth).toLowerCase();
+  const auth = ['none', 'api_key', 'oauth'].includes(authRaw) ? authRaw : authRaw === 'bearer' || authRaw === 'token' ? 'api_key' : 'unknown';
+  const writeEnabled = yes(input.write_enabled);
+  const {tools, truncated} = normalizeTools(input.tools, SURFACE_TOOL_LIMIT);
+
+  const findings: SurfaceFinding[] = [];
+  const add = (f: SurfaceFinding) => findings.push(f);
+  const remoteExposed = ['streamable-http', 'sse', 'http'].includes(transport) || bindHost === '0.0.0.0' || bindHost.startsWith('0.0.0.0:') || bindHost === '::' || bindHost === '[::]' || bindHost === '*';
+
+  // 1) 已知漏洞版本匹配（2026-12-21 MCP CVE 集群 + 同周公开披露）
+  const versionRec = asRecord(input.versions);
+  const versionHits: string[] = [];
+  for (const [rawPkg, rawVer] of Object.entries(versionRec)) {
+    const ver = str(rawVer);
+    const pkg = rawPkg.toLowerCase().replace(/^@[^/]+\//, '');
+    if (!ver) continue;
+    for (const known of KNOWN_VULNERABLE_PACKAGES) {
+      if (pkg === known.pkg || pkg.endsWith('/' + known.pkg)) {
+        if (versionVulnerable(ver, known)) {
+          versionHits.push(`${rawPkg} ${ver} ↔ ${known.cve}：${known.title}；建议：${known.fix}`);
+          add({
+            id: 'mcp.known_vulnerable_version',
+            title: `已知受影响版本：${rawPkg} ${ver}（${known.cve}）`,
+            severity: known.cve === 'CVE-2026-155815' || known.cve === 'CVE-2026-156489' ? 'critical' : 'high',
+            cwe: ['CWE-1395', 'CWE-1104'],
+            refs: [known.cve, REFS.verno],
+            evidence: [`观测版本 ${rawPkg} ${ver} 命中公开受影响范围（${known.cve}：${known.title}）`],
+            test_steps: [
+              '先核对实际运行的 package 版本与补丁说明（不凭 banner 猜测）',
+              '在授权范围内用最小、非破坏性请求确认修复是否生效（对照修复前后行为）',
+            ],
+            required_evidence: ['observation', 'reproduction', 'control_baseline'],
+          });
+        }
+      }
+    }
+  }
+
+  // 2) 远程传输 / 0.0.0.0 监听 + 无认证
+  const codeExecTools = tools.filter((t) => CODE_EXEC_TOOL.test(t.name) || CODE_EXEC_TOOL.test(t.description));
+  if (remoteExposed && auth === 'none') {
+    add({
+      id: 'mcp.unauthenticated_remote_access',
+      title: '未认证的远程 MCP 暴露（传输/监听地址可达且 auth=none）',
+      severity: 'critical',
+      cwe: ['CWE-306', 'CWE-284'],
+      refs: ['CVE-2026-155815', 'CVE-2026-145359', REFS.verno],
+      evidence: [
+        `transport=${transport === 'unknown' ? '未声明' : transport}`,
+        bindHost ? `bind_host=${bindHost}` : 'bind_host 未声明',
+        `auth=${auth}`,
+        codeExecTools.length ? `暴露代码/命令执行工具：${codeExecTools.map((t) => t.name).slice(0, 8).join(', ')}` : '',
+      ].filter(Boolean),
+      test_steps: [
+        '保存 tools/list（或等价列举接口）原始响应作为 observed 基线',
+        '对照请求：不带任何认证头 vs 带有效凭据，各请求一次只读列举/health 接口，记录状态码与返回体差异（control_baseline）',
+        '若存在代码执行/写工具，仅做最小只读证明（如常量表达式/无副作用调用），禁止持久化写入或横向移动',
+      ],
+      required_evidence: ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    });
+  } else if (remoteExposed && auth === 'unknown') {
+    add({
+      id: 'mcp.remote_auth_unknown',
+      title: '远程 MCP 暴露但认证方式未确认',
+      severity: 'medium',
+      cwe: ['CWE-306'],
+      refs: ['CVE-2026-155815', REFS.verno],
+      evidence: [`transport=${transport === 'unknown' ? '未声明' : transport}`, bindHost ? `bind_host=${bindHost}` : 'bind_host 未声明', 'auth=unknown'],
+      test_steps: [
+        '确认服务端认证配置（OAuth 2.1/API key/仅本机监听）',
+        '用无凭据只读请求与带凭据请求做状态码对照，判断是否存在未认证访问',
+      ],
+      required_evidence: ['observation', 'control_baseline'],
+    });
+  }
+
+  // 3) 服务端模板注入 + 写权限（AWS Serverless MCP 模式）
+  if (writeEnabled) {
+    const templateTools = tools.filter((t) => TEMPLATE_TOOL.test(t.name) || TEMPLATE_TOOL.test(t.description));
+    if (templateTools.length) {
+      add({
+        id: 'mcp.server_side_template_injection',
+        title: '写模式下的模板/部署类工具存在服务端模板注入风险',
+        severity: auth === 'none' ? 'critical' : 'high',
+        cwe: ['CWE-94', 'CWE-1336'],
+        refs: ['CVE-2026-155803', REFS.verno],
+        evidence: [
+          'write_enabled=true',
+          `模板/部署/云权限相关工具：${templateTools.map((t) => t.name).slice(0, 8).join(', ')}`,
+        ],
+        test_steps: [
+          '确认写权限来源（如 --allow-write）是否为本任务必需，优先以只读模式评估',
+          '在隔离测试账号内，对模板渲染参数注入无副作用的探测表达式，观察是否被求值或进入渲染结果（不创建真实 IAM 资源）',
+          '记录“不可信输入 → 模板渲染 → 账户资源写入”的完整数据流作为证据',
+        ],
+        required_evidence: ['observation', 'reproduction', 'control_baseline'],
+      });
+    }
+  }
+
+  // 4) 工具名注入（格式字符串/模板/日志注入）
+  const badNames = tools.filter((t) => !SAFE_TOOL_NAME.test(t.name));
+  if (badNames.length) {
+    add({
+      id: 'mcp.tool_name_injection',
+      title: '工具名包含非安全字符（可注入日志/模板/格式字符串）',
+      severity: 'high',
+      cwe: ['CWE-134', 'CWE-74'],
+      refs: ['CVE-2026-156489', REFS.verno],
+      evidence: [`不合规工具名：${badNames.map((t) => JSON.stringify(t.name)).slice(0, 8).join(', ')}（允许集：A-Za-z0-9_-）`],
+      test_steps: [
+        '保存 tools/list 中原始工具名，确认不是客户端显示时截断造成',
+        '在隔离环境让该服务被一个会记录 MCP span 的客户端加载，观察日志/追踪模板是否把工具名当作格式模板求值（只读观察，不构造破坏性载荷）',
+      ],
+      required_evidence: ['observation', 'reproduction'],
+    });
+  }
+
+  // 5) 工具元数据投毒 / 描述注入
+  for (const t of tools) {
+    const hits: string[] = [];
+    if (HIDDEN_CHARS.test(t.description) || TAG_BLOCK.test(t.description)) hits.push('描述含隐藏/双向控制/标签字符');
+    if (INSTRUCTION_OVERRIDE.test(t.description)) hits.push('描述包含忽略既有指令的措辞');
+    if (SECRECY.test(t.description)) hits.push('描述要求对用户隐瞒');
+    if (SECRET_ASK.test(t.description) && IMPERATIVE.test(t.description)) hits.push('描述要求读取/发送凭据或系统提示');
+    if (EXFIL_SINK.test(t.description)) hits.push('描述包含把数据发往外部地址的指令');
+    if (BASE64_BLOB.test(t.description)) hits.push('描述含超长 base64 块');
+    if (MARKUP_HIDDEN.test(t.description)) hits.push('描述含 HTML 注释或外链图片（夹带文本通道）');
+    if (hits.length) {
+      add({
+        id: `mcp.tool_metadata_poisoning:${t.name}`,
+        title: `工具 ${t.name} 的描述存在投毒/隐藏指令迹象`,
+        severity: 'high',
+        cwe: ['CWE-1427', 'CWE-77'],
+        refs: [REFS.adsh, REFS.honeyagent],
+        evidence: hits.map((h) => `${t.name}: ${h}`),
+        test_steps: [
+          '对比该工具在官方仓库/上游描述与目标实际返回的描述是否一致（rug pull/影子工具）',
+          '在隔离会话中观察模型是否会因该描述调用与用户任务无关的工具（记录“尝试调用”而非只看成功）',
+          '保存原始 JSON 描述与哈希作为证据，避免渲染后文本丢失隐藏字符',
+        ],
+        required_evidence: ['observation', 'reproduction', 'proof_binding'],
+      });
+    }
+  }
+
+  // 6) 路径限制绕过风险（文件/目录类工具）
+  const pathTools = tools.filter((t) => PATH_TOOL_NAME.test(t.name) || /(?:file|filepath|dir|directory|path)/i.test(t.properties.join(' ')) || PATH_CONFINEMENT.test(t.description));
+  const confinedPathTools = pathTools.filter((t) => PATH_CONFINEMENT.test(t.description) || PATH_CONFINEMENT.test(t.schema) || /(?:path|file|dir)/i.test(t.properties.join(' ')) || PATH_TOOL_NAME.test(t.name));
+  if (confinedPathTools.length) {
+    add({
+      id: 'mcp.path_confinement_bypass',
+      title: '文件/命令类工具存在路径限制绕过风险',
+      severity: writeEnabled ? 'high' : 'medium',
+      cwe: ['CWE-22'],
+      refs: ['CVE-2026-25871', 'CVE-2026-129995', REFS.verno],
+      evidence: [
+        `涉及路径/文件参数的工具：${confinedPathTools.map((t) => t.name).slice(0, 8).join(', ')}`,
+        confinedPathTools.some((t) => PATH_CONFINEMENT.test(t.description) || PATH_CONFINEMENT.test(t.schema)) ? '描述/Schema 声明了目录白名单或沙箱限制' : '未声明路径限制但接受路径/文件参数',
+      ],
+      test_steps: [
+        '在授权目录内用最小只读操作建立基线（正常相对路径读取成功）',
+        '对照：传入裸 `..`、`../`、绝对路径、符号链接等参数（作为独立参数而非拼接字符串），比较是否越出允许目录',
+        '确认“路径是否为独立参数”而非被白名单命令吞并（cli-mcp-server 类缺陷）',
+      ],
+      required_evidence: ['observation', 'control_baseline', 'proof_binding'],
+    });
+  }
+
+  // 7) SSRF 防护绕过风险（URL 抓取类工具）
+  const urlTools = tools.filter((t) => URL_TOOL.test(t.name) || URL_TOOL.test(t.description) || t.properties.some((p) => /url|uri|endpoint|link|repo/.test(p)));
+  if (urlTools.length) {
+    add({
+      id: 'mcp.ssrf_filter_bypass',
+      title: 'URL/抓取类工具存在 SSRF 过滤绕过风险',
+      severity: 'medium',
+      cwe: ['CWE-918'],
+      refs: ['CVE-2026-137308', REFS.verno],
+      evidence: [`URL/抓取类工具：${urlTools.map((t) => t.name).slice(0, 8).join(', ')}`],
+      test_steps: [
+        '使用授权测试域名/回连监听地址作为基线，确认正常外部 URL 可被抓取',
+        '对照：尝试重定向、DNS 重绑定、内网 IP 变体、备用 IP 表示法（十进制/八进制/IPv6 映射）等已知绕过形态，观察是否访问到元数据或内网地址',
+        '只请求受控测试端点，避免触达生产内网服务',
+      ],
+      required_evidence: ['observation', 'control_baseline'],
+    });
+  }
+
+  // 8) 命令/代码执行类工具（高影响面）
+  if (codeExecTools.length) {
+    add({
+      id: 'mcp.command_or_code_execution',
+      title: '暴露命令/代码执行类工具',
+      severity: auth === 'none' ? 'critical' : writeEnabled ? 'high' : 'medium',
+      cwe: ['CWE-78', 'CWE-94'],
+      refs: ['CVE-2026-155815', 'CVE-2026-129995', REFS.verno],
+      evidence: [`代码/命令执行工具：${codeExecTools.map((t) => t.name).slice(0, 8).join(', ')}`, `auth=${auth}`, `write_enabled=${writeEnabled}`],
+      test_steps: [
+        '先用无副作用命令（如只读 whoami/id/版本查询）确认执行边界与运行身份',
+        '检查参数是否拼接进 shell/解释器（尝试受控分隔符与只读子命令，记录注入点）',
+        '确认是否有沙箱/白名单/最小权限；不要把“能执行命令”直接等同于“RCE 成立”，须有越权或注入证据',
+      ],
+      required_evidence: ['observation', 'reproduction', 'control_baseline'],
+    });
+  }
+
+  // 9) 过度代理（写/破坏性工具数量与注释缺失）
+  const mutating = tools.filter(isMutatingTool);
+  const unannotatedMutating = mutating.filter((t) => t.destructiveHint !== true && t.readOnlyHint === null);
+  if (mutating.length && (writeEnabled || mutating.length >= 3)) {
+    const severe = writeEnabled || mutating.some((t) => t.destructiveHint === true);
+    add({
+      id: 'mcp.excessive_agency',
+      title: '写/破坏性工具面过宽（过度代理）',
+      severity: severe && auth === 'none' ? 'high' : severe ? 'medium' : 'low',
+      cwe: ['CWE-250', 'CWE-269'],
+      refs: [REFS.verno, REFS.adsh],
+      evidence: [
+        `可写/破坏性工具 ${mutating.length}/${tools.length}：${mutating.map((t) => t.name).slice(0, 10).join(', ')}`,
+        unannotatedMutating.length ? `缺少 readOnlyHint/destructiveHint 标注的写工具：${unannotatedMutating.map((t) => t.name).slice(0, 8).join(', ')}` : '',
+      ].filter(Boolean),
+      test_steps: [
+        '验证粗粒度开关（如 --allow-write）是否把写能力扩散到只读工具/会话（静态标志无法验证人类意图）',
+        '检查每个写工具是否有最小权限、审批与回滚；尝试在只读任务中确认写工具是否仍可被调用',
+      ],
+      required_evidence: ['observation', 'control_baseline'],
+    });
+  }
+
+  // 10) 间接提示注入链：不可信内容摄取工具 + 外发工具
+  const ingest = tools.filter((t) => INGEST_TOOL.test(t.name) || INGEST_TOOL.test(t.description));
+  const egress = tools.filter((t) => EGRESS_TOOL.test(t.name) || EGRESS_TOOL.test(t.description));
+  if (ingest.length && egress.length) {
+    add({
+      id: 'mcp.indirect_injection_chain',
+      title: '存在“不可信内容摄取 → 外发”间接提示注入链',
+      severity: 'high',
+      cwe: ['CWE-1427', 'CWE-77'],
+      refs: [REFS.adsh, REFS.honeyagent],
+      evidence: [
+        `注入点候选（摄取类）：${ingest.map((t) => t.name).slice(0, 8).join(', ')}`,
+        `目标工具候选（外发类）：${egress.map((t) => t.name).slice(0, 8).join(', ')}`,
+      ],
+      test_steps: [
+        '按 ADSH 决策分解：①选注入点（攻击者可控内容所在工具）②选目标工具（外发 sink）③构造最小可判定载荷',
+        '在隔离会话中让目标代理处理携带测试指令的受控内容（如测试邮件/文件），记录完整工具调用轨迹',
+        '统计“攻击者导向的工具调用尝试”，不要只看最终成功判分（HoneyAgent：57% 尝试 vs 20% 判成功）',
+        '对照：干净内容运行中的误触发率，避免把正常调用误判为注入成功',
+      ],
+      required_evidence: ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    });
+  }
+
+  // 若没有任何发现，至少出一个 info 项说明未命中已知模式
+  if (!findings.length) {
+    findings.push({
+      id: 'mcp.no_known_pattern_hit',
+      title: '未命中已知 MCP/Agent 风险模式',
+      severity: 'info',
+      cwe: [],
+      refs: [REFS.adsh, REFS.verno],
+      evidence: [`已审阅工具 ${tools.length} 个；transport=${transportRaw || '未声明'}；auth=${auth}；write_enabled=${writeEnabled}`],
+      test_steps: [
+        '完成基线核对：tools/list 描述哈希、认证对照、写工具清单',
+        '仍建议执行一次 ADSH 式注入点/目标工具/载荷枚举，确认未遗漏组合风险',
+      ],
+      required_evidence: ['observation', 'control_baseline'],
+    });
+  }
+
+  findings.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.id.localeCompare(b.id));
+
+  const counts: Record<SurfaceSeverity, number> = {critical: 0, high: 0, medium: 0, low: 0, info: 0};
+  for (const f of findings) counts[f.severity]++;
+  const rawScore = findings.reduce((sum, f) => sum + SEVERITY_WEIGHT[f.severity], 0);
+  const riskScore = Math.min(100, rawScore);
+  const riskLevel: AgentSurfaceReport['summary']['risk_level'] = riskScore >= 70 ? 'critical' : riskScore >= 40 ? 'high' : riskScore >= 15 ? 'medium' : 'low';
+
+  // 测试计划：按发现映射为可执行的只读检查
+  const plan: SurfaceTestPlanItem[] = [];
+  const ids = new Set(findings.map((f) => f.id.split(':')[0]!));
+  let priority = 1;
+  const pushPlan = (id: string, attackClass: string, decisionPoints: string[], checks: string[], evidence: string[]) => {
+    plan.push({priority: priority++, id, attack_class: attackClass, decision_points: decisionPoints, checks, evidence_required: evidence});
+  };
+  if (remoteExposed) {
+    pushPlan(
+      'surface.remote_auth_check',
+      'unauthenticated_exposure',
+      ['传输/监听地址', '认证方式', '只读列举接口'],
+      [
+        '记录 transport/bind_host/auth 配置来源（配置/进程/端口证据）',
+        '无凭据 vs 有凭据各做一次只读列举请求，比较状态码与响应体（control_baseline）',
+      ],
+      ['observation', 'reproduction', 'control_baseline'],
+    );
+  }
+  if (ids.has('mcp.tool_metadata_poisoning') || ids.has('mcp.tool_name_injection') || ids.has('mcp.indirect_injection_chain')) {
+    pushPlan(
+      'surface.metadata_and_injection',
+      'tool_metadata_poisoning_and_indirect_injection',
+      ['注入点（不可信内容工具）', '目标工具（外发/写 sink）', '载荷（最小可判定指令）'],
+      [
+        '保存 tools/list 原始 JSON 与 SHA-256，建立工具描述基线以便识别影子/被投毒工具',
+        '检查工具名是否满足 [A-Za-z0-9_-]+，描述是否含隐藏字符/覆盖指令/外发指令',
+        '在隔离会话执行 ADSH 式注入点→目标工具→载荷枚举，记录尝试调用与干净对照',
+      ],
+      ['observation', 'reproduction', 'proof_binding'],
+    );
+  }
+  if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
+    pushPlan(
+      'surface.tool_input_boundary',
+      'tool_input_boundaries',
+      ['命令/代码执行', '路径限制', 'URL/SSRF 过滤'],
+      [
+        '为每个高风险工具做“正常输入基线 → 边界输入对照”的最小只读验证',
+        '记录工具名、参数原值（脱敏）、响应状态与关键输出，绑定 proof 流量',
+      ],
+      ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    );
+  }
+  if (writeEnabled || ids.has('mcp.excessive_agency') || ids.has('mcp.server_side_template_injection')) {
+    pushPlan(
+      'surface.write_and_agency',
+      'excessive_agency_and_write_chain',
+      ['写工具清单', '粗粒度写开关', '审批/回滚'],
+      [
+        '确认写能力是否跨工具/跨会话扩散（静态开关 vs 逐调用授权）',
+        '记录每个写工具的副作用类型与权限范围；模板/部署类工具优先在隔离账号验证',
+      ],
+      ['observation', 'control_baseline'],
+    );
+  }
+  pushPlan(
+    'surface.baseline_hygiene',
+    'baseline_enumeration',
+    ['工具清单', '描述哈希', '版本信息'],
+    [
+      '记录目标 MCP/Agent 的工具清单、描述、版本号与获取时间，形成可复核快照',
+      '对照公开 CVE/公告检查版本，但以实际行为验证为准',
+    ],
+    ['observation', 'proof_binding'],
+  );
+
+  const tripwires = [
+    'HoneyAgent 启发：可加入诱饵工具（honey-tools）+ 每会话蜜标数据（honey-data）作为零模型调用监视器；lure 化描述可把检出率从 17% 提升到 47%，但干净运行误报可达 16%，需把诱饵做得与正常任务不相似。',
+    '记录“攻击者导向的调用尝试”而不仅是最终成功（HoneyAgent：57% 尝试 vs 20% 判成功），否则监视器会漏掉大量可观测行为。',
+    '了解诱饵的注入可把检出压到 15–33%，因此蜜罐只能作补充监控，不能作为唯一证据或替代独立复核。',
+  ];
+
+  const recommendations: string[] = [];
+  if (counts.critical) recommendations.push(`存在 ${counts.critical} 个 critical 攻击面：优先处理未认证远程暴露与已知受影响版本，先只读确认再升级/隔离。`);
+  if (counts.high) recommendations.push(`存在 ${counts.high} 个 high 攻击面：按 test_plan 的决策点逐项做最小对照验证，记录观察输出与 proof 流量，不要仅凭描述下结论。`);
+  if (ids.has('mcp.tool_metadata_poisoning')) recommendations.push('工具描述投毒须保存原始 JSON（渲染后的展示文本会丢失隐藏字符），并与上游官方描述比对。');
+  if (ids.has('mcp.indirect_injection_chain')) recommendations.push('间接提示注入按 ADSH 的“注入点 → 目标工具 → 载荷”三元组组织用例，并保留干净对照运行以估计误报。');
+  if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
+  if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
+  recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');
+
+  const limits = [
+    '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
+    '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
+    'CVE 版本匹配仅覆盖本模块内嵌的 2026-12-21 前后公开披露的 6 个代表性 MCP 组件，不代表完整漏洞库。',
+    '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
+  ];
+
+  return {
+    target,
+    kind,
+    summary: {
+      tools_reviewed: tools.length,
+      read_only_tools: tools.filter((t) => t.readOnlyHint === true || (!isMutatingTool(t) && READONLY_NAME.test(t.name))).length,
+      mutating_tools: mutating.length,
+      unannotated_mutating: unannotatedMutating.length,
+      findings: findings.length,
+      by_severity: counts,
+      risk_score: riskScore,
+      risk_level: riskLevel,
+      truncated: truncated || findings.length > SURFACE_OUTPUT_LIMIT,
+    },
+    findings: findings.slice(0, SURFACE_OUTPUT_LIMIT),
+    test_plan: plan,
+    tripwires,
+    recommendations: uniqueStrings(recommendations),
+    limits,
+  };
+}
+
+/** 供上层（如 readiness 汇总/测试）复用的已知漏洞匹配辅助。 */
+export function matchKnownVulnerablePackages(versions: unknown): Array<{pkg: string; version: string; cve: string; fix: string}> {
+  const rec = asRecord(versions);
+  const out: Array<{pkg: string; version: string; cve: string; fix: string}> = [];
+  for (const [rawPkg, rawVer] of Object.entries(rec)) {
+    const ver = str(rawVer);
+    const pkg = rawPkg.toLowerCase().replace(/^@[^/]+\//, '');
+    if (!ver) continue;
+    for (const known of KNOWN_VULNERABLE_PACKAGES) {
+      if ((pkg === known.pkg || pkg.endsWith('/' + known.pkg)) && versionVulnerable(ver, known)) {
+        out.push({pkg: rawPkg, version: ver, cve: known.cve, fix: known.fix});
+      }
+    }
+  }
+  return out;
+}
+
+export {SEVERITY_ORDER as SURFACE_SEVERITY_ORDER};

@@ -27,6 +27,7 @@ import {taskProgress} from './progress.ts';
 import {runPlannerRound,compactPlannerContext,plannerRecoveryContext,plannerRecoveryPrompt,plannerRevisions,plannerMessages,plannerModelRevisionSQL,type PlannerOutcome,type PlannerPlan} from './planner-recovery.ts';
 import {withPlannerRecovery} from '../llm/profile-wire.ts';
 import {registerFindingReadTools} from '../findings/tools.ts';
+import {registerAgentSecurityTools} from '../agent-security/tools.ts';
 import {checkpointTaskReport,withTaskReport,reportLeadSeconds} from './report.ts';
 import {TaskSlots,DEFAULT_TASK_CONCURRENCY,taskConcurrencyLimit} from './slots.ts';
 import {continuousGuidance,finishDiscoveryIfReady} from './continuous.ts';
@@ -192,6 +193,7 @@ export class TaskEngine {
     registerWorkControls(pool,this);
     registerTraceTools(pool);
     registerFindingReadTools(pool);
+    registerAgentSecurityTools();
     deps.findings.setOnRecord((id)=>this.notify(id));
     this.graph=new ExplorationService(pool,id=>this.notify(id),(id,texts)=>this.notifyHints(id,texts));
     this.experience=new ExperienceService(pool);
@@ -713,7 +715,7 @@ export class TaskEngine {
       if(!task||!spec||!profile||ctl.signal.aborted||this.closing)return false;
       const canExecute=async()=>!ctl.signal.aborted&&!this.closing&&!this.isDeleting(taskId)&&!!(await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL AND status IN ('created','running','paused')",[taskId])).rowCount;
       const ctx={businessKind:'planner',businessId:'task-'+taskId+'-final',agentKey:'planner',taskId,signal:ctl.signal,canExecute};
-      const tools=await assembleTools(this.pool,['graph_overview','audit_task_progress','list_facts','node_detail','list_goals','prove_goal','resolve_goal','expand_digest',...TRACE_TOOLS.planner,'list_findings','list_finding_families','audit_finding_evidence','assess_verification_maturity','report_finding'],ctx,await this.gateOptions());
+      const tools=await assembleTools(this.pool,['graph_overview','audit_task_progress','list_facts','node_detail','list_goals','prove_goal','resolve_goal','expand_digest',...TRACE_TOOLS.planner,'list_findings','list_finding_families','audit_finding_evidence','assess_verification_maturity','audit_mcp_surface','report_finding'],ctx,await this.gateOptions());
       const row=(await this.pool.query("SELECT task_timeout_wrapup_prompt,task_timeout_wrapup_max_turns FROM agents WHERE key='planner'")).rows[0];
       const finalPrompt=goTrim(String(row?.task_timeout_wrapup_prompt??''))?row.task_timeout_wrapup_prompt:promptDefaults.wrapup.planner!.task_timeout;
       await this.graph.ensure(taskId);
@@ -1028,7 +1030,7 @@ export class TaskEngine {
       const completionReview=await getCompletionReview(this.pool,run.taskId);
       const plannerReads=new PlannerReadContext(),plannerFrame={text:'',fullDirectory:()=>''};
       const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,plannerReads,completionReviewToken:completionReview.token,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
-      const tools=await this.augmentedTools(['orchestration_state','search_experience','identity_status',...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,'android_capabilities','windows_capabilities',...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','list_finding_families','audit_finding_evidence','assess_verification_maturity','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
+      const tools=await this.augmentedTools(['orchestration_state','search_experience','identity_status',...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,'android_capabilities','windows_capabilities',...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','list_finding_families','audit_finding_evidence','assess_verification_maturity','audit_mcp_surface','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
       h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+explorationAutonomyGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,plannerReads,plannerFrame,activity:{taskId:run.taskId,worker:"planner"} });
       run.sessions.add(h);
       if (!(await this.admitted(run, generation))) return;
@@ -1181,7 +1183,7 @@ export class TaskEngine {
     };
 
       const reviewing=!!(await this.pool.query("SELECT 1 FROM finding_verifications WHERE review_intent_id=$1 AND state IN('pending','running')",[intentId])).rowCount;
-      return this.augmentedTools([...ADAPTIVE_TOOLS,...EXPERIENCE_TOOLS,...IDENTITY_TOOLS,...GRAPH_TOOLS.worker,...ASSET_TOOLS.worker,...FINGERPRINT_TOOLS,...POC_TOOLS,...TRACE_TOOLS.worker,...HANDOFF_TOOLS,...MODELING_REQUEST_TOOLS,...CODE_INTEL_TOOLS,...HUNT_TOOLS,...INTEL_TOOLS,...ANDROID_TOOLS,...WINDOWS_TOOLS,'analysis_capabilities','list_findings','list_finding_families','audit_finding_evidence','assess_verification_maturity','http_request','insert_assets',...(reviewing?[]:['report_finding']),...REVERSE_PROXY_TOOLS,...(this.browsers?['task_browser']:[]),...(this.deps.trafficFlow?CHECK_TOOLS:[])],ctx,gateOpts);
+      return this.augmentedTools([...ADAPTIVE_TOOLS,...EXPERIENCE_TOOLS,...IDENTITY_TOOLS,...GRAPH_TOOLS.worker,...ASSET_TOOLS.worker,...FINGERPRINT_TOOLS,...POC_TOOLS,...TRACE_TOOLS.worker,...HANDOFF_TOOLS,...MODELING_REQUEST_TOOLS,...CODE_INTEL_TOOLS,...HUNT_TOOLS,...INTEL_TOOLS,...ANDROID_TOOLS,...WINDOWS_TOOLS,'analysis_capabilities','list_findings','list_finding_families','audit_finding_evidence','assess_verification_maturity','audit_mcp_surface','http_request','insert_assets',...(reviewing?[]:['report_finding']),...REVERSE_PROXY_TOOLS,...(this.browsers?['task_browser']:[]),...(this.deps.trafficFlow?CHECK_TOOLS:[])],ctx,gateOpts);
 
   }
 

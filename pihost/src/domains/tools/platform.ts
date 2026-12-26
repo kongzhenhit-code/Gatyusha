@@ -3,6 +3,7 @@ import {registerTaskOrchestration} from './task-orchestration.ts';
 import {registerPlatformManagement,PLATFORM_MANAGEMENT} from './platform-management.ts';
 import path from 'node:path';
 import {registerFindingReadTools} from '../findings/tools.ts';
+import {registerAgentSecurityTools} from '../agent-security/tools.ts';
 import {MODELING_REQUEST_TOOLS} from '../modeling/tools.ts';
 import {augmentSession,bindAugmentation} from '../mcp/session.ts';
 /**
@@ -66,6 +67,7 @@ export interface PlatformDeps {
 /** 幂等注册全部平台工具到 B06 门（进程内 registry）。 */
 export function registerPlatformTools(deps: PlatformDeps): void {
   registerFindingReadTools(deps.pool);
+  registerAgentSecurityTools();
   const reg = (t: Parameters<typeof registerTool>[0]) => {
     registerTool(t);
   };
@@ -92,7 +94,7 @@ const AUTO_TOOLS = [
   ...PLATFORM_MANAGEMENT.map(t=>t.key),"list_task_worker_traces","search_task_worker_traces",
 ];
 /** pentest 独立渗透角色的工具键。 */
-const PENTEST_TOOLS = ["list_assets", "insert_assets", "list_findings", "list_finding_families", "audit_finding_evidence", "assess_verification_maturity", "report_finding","list_companies"];
+const PENTEST_TOOLS = ["list_assets", "insert_assets", "list_findings", "list_finding_families", "audit_finding_evidence", "assess_verification_maturity", "audit_mcp_surface", "report_finding","list_companies"];
 
 const TOOL_DESC: Record<string, string> = {
   list_tasks: "看全局任务列表",

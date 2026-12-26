@@ -1,0 +1,52 @@
+# `audit_mcp_surface` — AI Agent / MCP 攻击面只读审计
+
+> 只读、确定性：只分析调用方提供的观测（工具清单、传输方式、监听地址、认证、写开关、组件版本），不连接目标、不发起写操作、不修改任何状态。
+
+## 依据（详见 `docs/research/2026-12-27.md`）
+
+- **2026-12-21 MCP CVE 集群**：CVE-2026-155803（aws-serverless-mcp-server < 0.2.5，`--allow-write` 下部署工具模板注入 → IAM 角色/CloudFront）、CVE-2026-155815（mcp-python-interpreter 1.2.4/1.2.5 默认 `0.0.0.0:8000` 且 `run_python_code` 零认证）、CVE-2026-156489（Logfire 3.12.0–<6.0.1 把工具名插值进 `str.format()` span 模板）、CVE-2026-25871（cli-mcp-server ≤0.2.5 裸 `..` 绕过 ALLOWED_DIR）、CVE-2026-137308（markdownify-mcp < 1.2.0 SSRF 绕过）、CVE-2026-129995（mcp-ssh-manager 命令注入）、CVE-2026-145359（MCPJungle 0.1.11–0.4.7 `/init` 缺认证）。
+- **Verno Index（2026-12-25）**：AI Agent / MCP 相关已公开利用条目 568 条（Critical/High 且带公开 PoC）。
+- **ADSH（arXiv:2612.40277，2026-12-24）**：结构化决策空间（注入点 → 目标工具 → 载荷）在 AgentDojo/MCPTox 上把 ASR 从 <30% 提升到 >95% → 测试计划显式给出三元组。
+- **HoneyAgent（arXiv:2612.36015，2026-12-21）**：尝试（57%）≠ 成功（20%）；honey-tool 把检出 17%→47%，干净运行误报至多 16%；了解诱饵的注入把检出压到 15–33% → 蜜罐仅作监视器，须记录尝试并保留干净对照。
+
+## 输入
+
+`target`（可选标识）、`kind`（`mcp_server` / `agent_platform` / `tool_runtime`）、`transport`（`stdio` / `streamable-http` / `sse` / `http` / `unknown`）、`bind_host`、`auth`（`none` / `api_key` / `oauth` / `unknown`）、`write_enabled`、`tools[]`（`name` / `description` / `input_schema` / `annotations`，最多 200 个）、`versions`（包名→版本）、`notes`（仅作资料）。
+
+## 检测项
+
+| id | 触发 | 依据 |
+| --- | --- | --- |
+| `mcp.known_vulnerable_version` | 版本命中内置 6 个 MCP 组件受影响范围 | 2026-12-21 CVE 集群 |
+| `mcp.unauthenticated_remote_access` / `mcp.remote_auth_unknown` | 远程传输或 `0.0.0.0` 监听 + 认证 none / unknown | CVE-2026-155815、CVE-2026-145359 |
+| `mcp.server_side_template_injection` | `write_enabled` + 模板/部署/云权限类工具 | CVE-2026-155803 |
+| `mcp.tool_name_injection` | 工具名不满足 `[A-Za-z0-9_-]+` | CVE-2026-156489 |
+| `mcp.tool_metadata_poisoning:<name>` | 描述含隐藏字符、覆盖指令、保密要求、凭据读取、外发指令、超长 base64、HTML 注释/外链图片 | ADSH、HoneyAgent |
+| `mcp.path_confinement_bypass` | 路径/文件/命令类工具带路径参数或目录白名单声明 | CVE-2026-25871、CVE-2026-129995 |
+| `mcp.ssrf_filter_bypass` | URL/抓取类工具 | CVE-2026-137308 |
+| `mcp.command_or_code_execution` | 命令/代码执行类工具（未认证时 critical） | CVE-2026-155815、CVE-2026-129995 |
+| `mcp.excessive_agency` | `write_enabled` 或 ≥3 个写/破坏性工具；统计未标注 `readOnlyHint/destructiveHint` 的写工具 | Verno、ADSH |
+| `mcp.indirect_injection_chain` | 同时存在不可信内容摄取工具与外发工具 | ADSH、HoneyAgent |
+| `mcp.no_known_pattern_hit` | 无命中时的 info 基线项 | — |
+
+输出：`summary`（风险评分 0–100、`risk_level`、按严重度计数、工具统计）、`findings[]`（严重度、CWE、refs、证据、只读 `test_steps`、`required_evidence`）、按优先级排序的 `test_plan[]`、`tripwires[]`、`recommendations[]`、`limits[]`。
+
+## 只读与边界
+
+- 工具不执行网络请求或工具调用；`test_steps` 仅作为授权评估范围内的验证建议。
+- 不修改任何漏洞/任务/状态；不替代授权评估与独立复核。
+- 词面/结构启发式，可被改写措辞规避；版本库仅内嵌 6 个代表性组件。
+
+## 接入
+
+- 模块：`pihost/src/domains/agent-security/surface.ts`、`pihost/src/domains/agent-security/tools.ts`
+- 迁移：`pihost/migrations/0138_mcp_surface_audit.sql`（agents：mainagent / planner / worker / pentest）
+- 引擎：`pihost/src/domains/tasks/engine.ts`（planner / wrap-up / worker）；`pihost/src/domains/tools/platform.ts`（`PENTEST_TOOLS`）
+
+## 验证
+
+```sh
+cd pihost
+node --import tsx --test tests/mcp-surface-audit.test.ts   # 13/13 pass
+npm run typecheck                                          # pass
+```
