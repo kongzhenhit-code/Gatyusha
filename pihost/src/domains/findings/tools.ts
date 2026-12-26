@@ -2,6 +2,7 @@ import type {Pool} from 'pg';
 import {registerTool,type ToolContext} from '../tools/gate.ts';
 import {FindingReads} from './reads.ts';
 import {buildFindingFamilyReport,type FindingFamilyInput} from './family.ts';
+import {buildEvidenceAuditReport,type EvidenceAuditInput,type EvidenceBindingInput} from './evidence-audit.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -16,6 +17,17 @@ export function registerFindingReadTools(pool:Pool):void{
   if(!ids.length)return buildFindingFamilyReport([]);
   const detail=(await pool.query(`SELECT id AS finding_id,vulnclass,name,severity,summary,evidence,status,asset_ids,verification_status,created_at FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id`,[ids])).rows as FindingFamilyInput[];
   return buildFindingFamilyReport(detail);
+ }});
+ registerTool({key:'audit_finding_evidence',description:'只读：逐条审计本任务及直接关联任务确认漏洞的“证据充分性”（参考差分证据/对照请求规则）：检查是否有实际观察输出、可复现请求、认证/授权结论是否缺少 baseline 对照请求、是否存在“声称成功但无观察输出”或“结论与失败证据冲突”，输出 verdict（sufficient/needs_control/partial/insufficient）、评分、缺口与最小补证建议。不修改漏洞状态、不自动判误报、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_finding_evidence');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildEvidenceAuditReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as EvidenceAuditInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const byFinding=new Map<number,EvidenceBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
+  return buildEvidenceAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }
