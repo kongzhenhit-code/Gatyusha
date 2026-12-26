@@ -5,6 +5,7 @@ import {buildFindingFamilyReport,type FindingFamilyInput} from './family.ts';
 import {buildEvidenceAuditReport,type EvidenceAuditInput,type EvidenceBindingInput} from './evidence-audit.ts';
 import {buildVerificationMaturityReport,type MaturityFindingInput,type MaturityRetestInput} from './maturity.ts';
 import {buildRemediationAuditReport,type RemediationFindingInput,type RemediationRetestInput} from './remediation.ts';
+import {buildReportReadinessReport,type ReadinessFindingInput} from './readiness.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -55,6 +56,20 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,RemediationRetestInput[]>();
   for(const r of retestRows){const key=Number(r.finding_id),list=byFinding.get(key)??[];list.push({status:r.status,verdict:r.verdict,summary:r.summary,evidence:r.evidence,notes:r.notes,agent_key:r.agent_key,finished_at:r.finished_at});byFinding.set(key,list);}
   return buildRemediationAuditReport(detail.map(f=>({...f,retests:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'audit_report_readiness',description:'只读：报告发布前的证据门提醒。对本任务及直接关联任务的确认漏洞（confirmed/fixed/resolved）逐条联动证据充分性、验证成熟度（L0–L6）、修复声明审计与报告正文完整性检查，输出 gate（clear/review_recommended/hold）、每条发现的 checklist（观察输出/可复现/对照差分/独立复核/报告正文/修复声明）、阻断项 blockers 与提醒 reminders。依据 arXiv:2612.35982：按具体利用证据清单过滤显著优于模型自报置信度（ROC-AUC 0.68–0.70 vs 0.47–0.54）。仅提醒，不自动阻断发布、不修改报告或任何状态、不替代人工复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_report_readiness');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildReportReadinessReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,report,report_status,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as ReadinessFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const byFinding=new Map<number,EvidenceBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
+  const retestRows=(await pool.query('SELECT finding_id,status,verdict,summary,evidence,notes,agent_key,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const retestsByFinding=new Map<number,RemediationRetestInput[]>();
+  for(const r of retestRows){const key=Number(r.finding_id),list=retestsByFinding.get(key)??[];list.push({status:r.status,verdict:r.verdict,summary:r.summary,evidence:r.evidence,notes:r.notes,agent_key:r.agent_key,finished_at:r.finished_at});retestsByFinding.set(key,list);}
+  return buildReportReadinessReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[],retests:retestsByFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }
