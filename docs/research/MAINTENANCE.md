@@ -71,6 +71,7 @@
 | FoFBench (arXiv:2612.40708) + Compare the Effects, Not the Run (2026-12-24) + SERA 2026 工具自主性论文 + ContextForge/fetch-mcp/CircleCI/Obot 公告（2026-12-22..26） | 记忆/持久化写入无过滤；注入评估缺反事实对照；已知漏洞库停在 12-21 | `audit_mcp_surface` 扩充版本库 + `mcp.memory_write_without_filtering` + `surface.counterfactual_injection_eval` 测试计划 |
 | Google Agent Mesh 5 CVE（2026-12-23）+ IBM ContextForge + FoFBench | MCP 静态观测到“可执行只读探测”之间缺少基线哈希、认证对照与写工具阻断模板 | `plan_mcp_readonly_probes`（tools/list 哈希/漂移 + 认证对照矩阵 + 只读探针 + 安全边界） |
 | AgenttackBench (arXiv:2612.30825) + I2R-Bench (arXiv:2612.21683) + KTH/FOI 基准 (arXiv:2612.08464) + FoFBench (arXiv:2612.40708) | 意图级 checkpoint 无法跨意图交接；无进展烧预算；里程碑声称完成无证据 | `audit_task_handoff`（任务级交接审计：续作队列 + 12 类缺口 + 里程碑证据断言） |
+| installplango 129 CVE (2026-12-26) + eyeon.ai + Verno Index (568) + 安恒 MongoDB 12 漏洞 | 已知漏洞库停在 2026-12-21..26 的 11 组件，joinly/mcp-workspace/kubernetes/mongodb/mempalace 未覆盖 | `KNOWN_VULNERABLE_PACKAGES` 扩至 17 条公告 / 16 组件（版本范围 + 修复建议 + limits 日期 2026-11-18..12-26） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -82,4 +83,5 @@
 6. ~~对 audit_* 结果做任务级统一摘要~~（已完成：`summarize_task_audits`，14 种 flag + 风险分 0–100 + 优先级队列）
 7. ~~预言机缺口与证据门联动~~（已完成：`oracle_confirmation` checklist + `missing_oracle_confirmation` blocker + 弱预言机提醒）
 8. 结案复审（`confirm_completion_review`）前附带任务级 handoff 缺口摘要（只提醒、不阻断）
-9. 其他候选：持续检索新来源落地
+9. ~~已知漏洞库扩充 2026-11-18..12-26~~（已完成：17 条公告 / 16 组件）
+10. 其他候选：PoC 独立回放报告/判定输入打包（DeepBinary/SEC-bench Pro：Judge 只见根因分析+回放日志，不看 PoC 源码；按根因操作去重而非易碎哈希）；长程状态传播用例（OpenART，median 97 tool calls）

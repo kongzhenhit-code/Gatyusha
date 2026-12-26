@@ -226,6 +226,43 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     fixed: '4.8.0',
     fix: '升级 Python praisonai 到 >= 4.8.0、npm praisonai 到 >= 1.8.0 及各子包到 >= 0.2.0。',
   },
+  {
+    pkg: 'joinly',
+    cve: 'CVE-2026-142487',
+    title: 'MCP server 不安全反射：joinly-settings HTTP 头可让未认证网络客户端执行代码（RCE）',
+    min: '0.3.2',
+    fixed: '0.5.4',
+    fix: '升级到 >= 0.5.4；忽略/拒绝客户端提供的 joinly-settings 头，服务端配置不得从请求头反序列化。',
+  },
+  {
+    pkg: 'mcp-workspace',
+    cve: 'CVE-2026-158812',
+    title: '路径穿越：normalize_path 未处理绝对路径/.. /符号链接，read/save/delete 可越出项目目录读写主机文件',
+    fixed: '0.1.13',
+    fix: '升级到 >= 0.1.13；对传入路径做 realpath 解析后再校验是否位于工作区根目录内（拒绝绝对路径、.. 与逃逸符号链接）。',
+  },
+  {
+    pkg: 'mcp-server-kubernetes',
+    cve: 'CVE-2026-134817',
+    title: '参数注入：flag 形态的位置参数被当作 kubectl 选项解析（可导致越权资源操作）',
+    fixed: '4.2.0',
+    fix: '升级到 >= 4.2.0；以 -- 结束选项解析或拒绝以 - 开头的参数值，并对 kubectl 调用做命名空间/资源白名单约束。',
+  },
+  {
+    pkg: 'mongodb-mcp-server',
+    cve: 'CVE-2026-159017',
+    title: '共享实例下可经 HTTP 读取彼此导出的数据库内容（跨用户信息泄露）',
+    fixed: '3.6.0',
+    fix: '升级到 >= 3.6.0；共享部署为每用户隔离凭据与导出目录，避免复用同一运行时实例。',
+  },
+  {
+    pkg: 'mempalace',
+    cve: 'CVE-2026-155676',
+    title: '回环 HTTP MCP server 缺少认证：本地攻击者可无 bearer token 直接调用工具',
+    min: '3.5.0',
+    maxInclusive: '3.12.0',
+    fix: '升级到 3.12.0 之后的修复版本；回环 MCP 端口强制 bearer token，并校验请求来源。',
+  },
 ];
 
 
@@ -238,6 +275,7 @@ const REFS = {
   autonomy: 'Prompt Injection Risks Rise With LLM Tool Autonomy (IEEE/ACIS SERA 2026, 2026-12-03)',
   agentmesh: 'Google Agent Mesh advisories (2026-12-23, fixed 0.3.0)',
   contextforge: 'IBM ContextForge MCP Gateway advisories (2026-12-23, fixed 1.1.4)',
+  advisories: 'NVD/installplango/eyeon.ai/安恒 AI Agent CVE 公告 (2026-11-18..26)',
 };
 
 function str(v: unknown): string {
@@ -755,7 +793,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    `CVE 版本匹配仅覆盖本模块内嵌的 2026-12-21 至 2026-12-26 公开披露的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-26 公开披露的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 

@@ -53,12 +53,17 @@ npm run typecheck                                          # pass
 
 ## 2026-12-27 研究增补（2026-12-22..26 新公告与论文）
 
-- **已知漏洞版本库扩充**（`KNOWN_VULNERABLE_PACKAGES`，共 12 条公告 / 11 个组件，`limits` 动态计数）：
+- **已知漏洞版本库扩充**（`KNOWN_VULNERABLE_PACKAGES`，共 17 条公告 / 16 个组件，`limits` 动态计数；日期范围 2026-11-18 至 2026-12-26）：
   - `mcp-contextforge-gateway`（IBM ContextForge MCP Gateway）1.0.0–<1.1.4：CVE-2026-133123 跨租户/跨团队 A2A 授权缺陷（可调用他租户私有 A2A agent 并携带其存储凭据；同批 11 个 CVE，修复 1.1.4，需轮换 A2A 凭据/TLS 证书）。
   - `fetch-mcp`（@yawlabs/fetch-mcp）0.3.0–<0.7.1：CVE-2026-159632 字面量 IP 重定向 SSRF。
   - `mcp-server-circleci`（@circleci/mcp-server-circleci）：CVE-2026-95857 路径穿越任意文件写入（<0.19.1）；CVE-2026-95858 禁用请求认证时未认证远程传输（<0.19.2）。
   - `obot` 0.21.1–<0.28.2：CVE-2026-145654 改名为 anonymous 跳过 MCP 访问检查。
   - `praisonai` <4.8.0：CVE-2026-145055。
+  - `joinly` 0.3.2–<0.5.4：CVE-2026-142487 `joinly-settings` 请求头不安全反射 → 未认证 RCE。
+  - `mcp-workspace` <0.1.13：CVE-2026-158812 `normalize_path` 未处理绝对路径/`..`/符号链接 → 越出项目目录读写删主机文件。
+  - `mcp-server-kubernetes` <4.2.0：CVE-2026-134817 flag 形态位置参数被当作 kubectl 选项（参数注入）。
+  - `mongodb-mcp-server` <3.6.0：CVE-2026-159017 共享实例经 HTTP 读取彼此导出的数据库内容（跨用户泄露）。
+  - `mempalace` 3.5.0–3.12.0：CVE-2026-155676 回环 HTTP MCP server 缺认证，本地可无 token 调用工具。
 - **新检测规则 `mcp.memory_write_without_filtering`**（依据 IEEE/ACIS SERA 2026《Prompt Injection Risks Rise With LLM Tool Autonomy》：提示级防护提升 ≤3.2pp，架构控制（工具权限门控/记忆写入过滤/来源追踪）把记忆投毒从 94% 降到 11%）：识别记忆/持久化写入工具且描述/Schema/备注未见过滤或来源追踪声明；有摄取工具时 high，否则 medium；test_steps 含“移除指令句”反事实对照。
 - **间接提示注入链 test_steps 增补反事实配对运行**（《Compare the Effects, Not the Run》2026-12-24：MR-1 能力不扩张 / MR-2 参数完整性 / MR-3 外泄流 / MR-4 任务仍完成 / MR-6 持久状态；无法判定记弃权）与 **FoFBench 环境边界**（arXiv:2612.40708：提示禁止仅把越界率 17.3%→0.8%，可达凭据/SSH 使 2.0%→42.1%）。
 - **新测试计划 `surface.counterfactual_injection_eval`**（`attack_class=metamorphic_counterfactual`）；tripwires 增补 FoFBench 与 Compare the Effects 两条。
