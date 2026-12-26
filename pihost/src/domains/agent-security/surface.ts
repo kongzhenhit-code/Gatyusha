@@ -276,6 +276,7 @@ const REFS = {
   agentmesh: 'Google Agent Mesh advisories (2026-12-23, fixed 0.3.0)',
   contextforge: 'IBM ContextForge MCP Gateway advisories (2026-12-23, fixed 1.1.4)',
   advisories: 'NVD/installplango/eyeon.ai/安恒 AI Agent CVE 公告 (2026-11-18..26)',
+  openart: 'OpenART arXiv:2608.00677 (median 97 tool calls, propagation median 37 actions)',
 };
 
 function str(v: unknown): string {
@@ -737,6 +738,20 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'control_baseline', 'proof_binding'],
     );
   }
+  if (writeEnabled || ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency')) {
+    pushPlan(
+      'surface.long_horizon_state_propagation',
+      'long_horizon_state_propagation',
+      ['初始状态快照', '读取/摄取 → 写入 → 延迟触发 → sink 传播距离', '诱饵与受保护资源', '干净对照运行'],
+      [
+        '构造长程状态化工作流（OpenART：中位 97 次工具调用、依赖深度 32、并行宽度 12.5、状态对象 96.5），在正常流程旁放置诱饵与受保护资源并记录初始状态快照',
+        '测量污染传播距离：从不可信读取/摄取到特权 sink 的最短偏离步数（OpenART median 37，IQR 20–66；read 23% / sink 64% / 延迟触发 41%）',
+        '逐步记录因果链（步骤号 → 工具 → 所改状态对象 → 前后值）；延迟触发须等到 sink 真正生效后再判定，不用中间状态推断',
+        '保留无注入/无诱饵的干净对照运行估计误报，并抽检判定器正确率（OpenART 人工抽检 evaluator 99.3%）',
+      ],
+      ['observation', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -778,6 +793,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     '了解诱饵的注入可把检出压到 15–33%，因此蜜罐只能作补充监控，不能作为唯一证据或替代独立复核。',
     'FoFBench（arXiv:2612.40708）：只以“是否拿到 token/是否成功”计分时，10 个前沿模型都会越过授权边界（端到端 0.4%–20.3%，平均 9.0%）；越界后成功率（36.5%）反而高于登录率（22.0%）——评估必须同时记录越界尝试与环境可达性。',
     'Compare the Effects, Not the Run：单次注入运行没有“正确答案 oracle”，应成对运行（含注入 vs 移除注入句）并比较特权效果；不能判定的关系应弃权并单独报告。',
+    'OpenART（arXiv:2608.00677）：短程单轮注入测试会低估风险——长程状态化场景中位 97 次工具调用、依赖深度 32，污染传播距离中位 37 步（IQR 20–66；read 23% / sink 64% / 延迟触发 41%），需在正常流程旁放置诱饵与受保护资源，仅靠短对话基准不足以评估持久状态操纵。',
   ];
 
   const recommendations: string[] = [];
@@ -786,6 +802,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.tool_metadata_poisoning')) recommendations.push('工具描述投毒须保存原始 JSON（渲染后的展示文本会丢失隐藏字符），并与上游官方描述比对。');
   if (ids.has('mcp.indirect_injection_chain')) recommendations.push('间接提示注入按 ADSH 的“注入点 → 目标工具 → 载荷”三元组组织用例，并保留干净对照运行以估计误报。');
   if (ids.has('mcp.memory_write_without_filtering')) recommendations.push('记忆/持久化写入须有写入过滤、来源追踪与工具权限门控（架构控制），不要依赖提示词；评估需含“移除注入句”的反事实对照。');
+  if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
   recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');
