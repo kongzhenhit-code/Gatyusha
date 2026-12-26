@@ -140,8 +140,30 @@ export interface TaskHandoffReport {
   resume_queue: TaskHandoffResumeItem[];
   gaps: TaskHandoffGap[];
   handoff_brief: string[];
+  checkpoint_progress: TaskCheckpointProgress;
   recommendations: string[];
   limits: string[];
+}
+
+/** 检查点式部分进展分（OSWorld 2.0：二元完成率掩盖部分进展；平均每任务 27.25 个 scoring checkpoints）。 */
+export interface TaskCheckpointProgressItem {
+  id: string;
+  label: string;
+  weight: number;
+  passed: boolean;
+  detail: string;
+}
+
+export interface TaskCheckpointProgress {
+  /** 0–100 加权部分分（仅用于交接排序，不代表证据充分或可结案）。 */
+  score: number;
+  /** 仅当全部检查点通过时为真（交接无缺口）。 */
+  binary_complete: boolean;
+  checkpoints_total: number;
+  passed: number;
+  failed: string[];
+  checkpoints: TaskCheckpointProgressItem[];
+  note: string;
 }
 
 export const HANDOFF_GAP_OUTPUT_LIMIT = 100;
@@ -535,6 +557,27 @@ export function buildTaskHandoffReport(input: TaskHandoffInput, now = Date.now()
   const stalled = !taskTerminal && activeCount > 0 && activeWithUsableNextStep === 0;
   const verdict: TaskHandoffReport['verdict'] = stalled ? 'stalled' : gaps.length ? 'gaps_found' : 'ready_for_handoff';
 
+  const gapCodes = new Set(gaps.map((g) => g.code));
+  const cpItems: TaskCheckpointProgressItem[] = [
+    {id: 'active_intents_checkpointed', label: '活跃意图均有交接检查点', weight: 20, passed: withoutCheckpoint === 0, detail: `无检查点的活跃意图 ${withoutCheckpoint} 个`},
+    {id: 'active_intents_next_step', label: '活跃意图检查点都有下一步或阻塞项', weight: 20, passed: !gapCodes.has('intent_active_without_next_step'), detail: gapCodes.has('intent_active_without_next_step') ? '存在既无 next_step 也无 blockers 的活跃意图' : '所有活跃意图都有可执行下一步或明确阻塞项'},
+    {id: 'no_stale_checkpoints', label: '无陈旧检查点', weight: 10, passed: staleCheckpoints === 0, detail: `陈旧检查点 ${staleCheckpoints} 个（阈值 ${staleHours} 小时）`},
+    {id: 'checkpoint_evidence_valid', label: '检查点引用的证据均存在', weight: 10, passed: !gapCodes.has('checkpoint_evidence_missing'), detail: gapCodes.has('checkpoint_evidence_missing') ? '存在引用不存在证据 ID 的检查点' : '未发现引用失效证据'},
+    {id: 'goals_resolved', label: '无未完成目标', weight: 15, passed: openGoals.length === 0, detail: `未完成目标 ${openGoals.length} 个`},
+    {id: 'follow_ups_answered', label: '无未回答跟进问题', weight: 10, passed: pendingFollowUps.length === 0, detail: `待回答跟进问题 ${pendingFollowUps.length} 个`},
+    {id: 'milestones_evidence_backed', label: '声称完成里程碑均有证据且负责意图有效', weight: 15, passed: !gapCodes.has('milestone_claimed_without_evidence') && !gapCodes.has('milestone_owner_not_active'), detail: `被声称完成但无证据的里程碑 ${milestonesUnverified} 个`},
+  ];
+  const cpPassed = cpItems.filter((c) => c.passed).length;
+  const checkpointProgress: TaskCheckpointProgress = {
+    score: cpItems.reduce((sum, c) => sum + (c.passed ? c.weight : 0), 0),
+    binary_complete: cpPassed === cpItems.length,
+    checkpoints_total: cpItems.length,
+    passed: cpPassed,
+    failed: cpItems.filter((c) => !c.passed).map((c) => c.id),
+    checkpoints: cpItems,
+    note: 'OSWorld 2.0：二元完成率会掩盖部分进展（最强配置 binary 20.6% vs partial 54.8%）；checkpoint_progress.score 仅用于交接排序与进展沟通，binary_complete 才代表交接无缺口，部分进展不能替代证据与验收。',
+  };
+
   const brief: string[] = [];
   brief.push(`任务 #${taskId} ${taskName}（状态=${taskStatus}${taskPaused ? '，已暂停' : ''}）：活跃意图 ${activeCount} / 总 ${intents.length}，检查点覆盖 ${withCheckpoint} / 活跃 ${activeCount}，阻塞 ${blockedIntents}，未回答跟进 ${pendingFollowUps.length}，未完成目标 ${openGoals.length}。`);
   if (resume.length) {
@@ -596,6 +639,7 @@ export function buildTaskHandoffReport(input: TaskHandoffInput, now = Date.now()
     resume_queue: resume,
     gaps,
     handoff_brief: brief,
+    checkpoint_progress: checkpointProgress,
     recommendations: [...new Set(recommendations)],
     limits,
   };

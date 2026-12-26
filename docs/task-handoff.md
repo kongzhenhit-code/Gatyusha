@@ -117,3 +117,13 @@ node --import tsx --test tests/task-handoff.test.ts                # 11/11 pass
 node --import tsx --test tests/completion-handoff-advisory.test.ts # 3/3 pass
 npm run typecheck                                                  # pass
 ```
+
+## 检查点式部分进展分 `checkpoint_progress`（OSWorld 2.0）
+
+> 依据：OSWorld 2.0（XLANG Lab，HKU 等，2026；https://kendrick-stein.github.io/MCISLAB_DeepRead/Papers/2606-OSWorld2 、榜单 2026-12-26 快照）：108 个长程任务、31 个 self-hosted 网站、平均每任务 **27.25 个 scoring checkpoints**；评分检查**最终环境状态**而非固定中间步骤顺序；最强配置二元完成 **20.6%** 而部分分 **54.8%**——二元完成率掩盖部分进展。
+
+- `buildTaskHandoffReport` 输出新增 `checkpoint_progress`：
+  - `score`（0–100 加权部分分，仅用于交接排序/进展沟通）、`binary_complete`（仅当全部检查点通过）、`checkpoints_total`（7）、`passed`、`failed`（未通过检查点 id）、`checkpoints[]`（`id`/`label`/`weight`/`passed`/`detail`）、`note`。
+  - 7 个检查点（权重合计 100）：`active_intents_checkpointed`(20，缺检查点)、`active_intents_next_step`(20，检查点无 next_step 也无 blockers)、`no_stale_checkpoints`(10)、`checkpoint_evidence_valid`(10，引用证据不存在)、`goals_resolved`(15，未完成目标)、`follow_ups_answered`(10，待回答跟进)、`milestones_evidence_backed`(15，声称完成无证据或负责意图已结束)。
+  - 与 `gaps` 一致：检查点失败即对应缺口码存在；缺检查点时不同时记 next_step 缺口，避免重复扣分。部分进展不替代证据与验收。
+- 验证：`node --import tsx --test tests/task-handoff-checkpoints.test.ts`（2 例）+ `tests/task-handoff.test.ts`（11 例）共 13/13 pass；`npm run typecheck` pass。
