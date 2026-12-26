@@ -78,6 +78,7 @@
 | arXiv:2612.40769（门抓 629/691 形式故障但仅 3/2862 语义故障；自指白名单） | 审计门“通过”被当作结论正确；缺已知坏输入的校准与自指风险登记 | `audit_gate_calibration`（6 门 × 12 夹具校准 + 门登记表 + drift 判定） |
 | ReHarness（2026-12：记忆只增不改会反复误导；反向修订补适用条件） | 经验被 contradicted 后未修订仍可用、缺适用条件、not_applicable 占比高、过期仍可用 | `audit_experience_hygiene`（7 种缺口码 + responsive_revisions + action） |
 | PEB (arXiv:2612.37838：自报完成 76% → 生产重放全 <0.5 分；重启/迟到数据后按最终状态判分；safety deferral 与 damage 分开) | 修复声明只经一次即时复测，未验证重启、延迟事件、凭据轮换后的持久状态 | `audit_remediation_claims` 输出 `delayed_replay`（triggers + 重放步骤 + damage_signals） |
+| arXiv:2612.39883 record-anchored claims（引用真实记录但错一个字段，如审批已过期；最多 96% 放行；单条消息测试不足） | 报告/复测结论引用的记录存在但一个字段不符（fixed 无 fixed 复测、verified 仅旧证据版本、过期复测） | `audit_record_claim_consistency`（逐字段对照 + one_field_mismatch + stated/presupposed） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -94,5 +95,6 @@
 11. ~~长程状态传播用例（OpenART arXiv:2608.00677：median 97 tool calls，decoy/protected resource，状态快照前后对照）~~（已完成：`surface.long_horizon_state_propagation`）
 12. ~~PEB（arXiv:2612.37838）：延迟/重启后复验与伤害分~~（已完成：`remediation.ts` `delayed_replay`，挂在 `audit_remediation_claims` 每条 finding 上）
 13. ~~ReHarness：经验/记忆条目的“适用条件”缺失与只增不改审计~~（已完成：`audit_experience_hygiene`）
-14. arXiv:2612.39883 record-anchored claims：报告引用记录与记录实际值一致性校验 / 判定契约提示
+14. ~~arXiv:2612.39883 record-anchored claims：报告引用记录与记录实际值一致性校验~~（已完成：`audit_record_claim_consistency`，四类声明逐字段对照 findings/retests/verifications）
+14b. FoFBench（arXiv:2612.40708）+ arXiv:2612.40924：MCP/Agent 攻击面测试计划补“边界在环境不在提示”（移除验证服务器可达性/直接 SSH 凭据）与权限类运行时守卫检查
 15. 其他候选：把 `judge_packet`/判定结果回流 `finding_verifications`（需 DB 集成）

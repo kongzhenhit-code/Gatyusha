@@ -14,6 +14,7 @@ import {buildTaskAuditSummary,type TaskAuditBindingInput,type TaskAuditRetestInp
 import {buildAdjudicationReport,type AdjudicationBindingInput,type AdjudicationFindingInput} from './adjudication.ts';
 import {buildGateCalibrationReport} from './gate-calibration.ts';
 import {buildExperienceHygieneReport,type ExperienceUseInput} from '../tasks/experience-hygiene.ts';
+import {buildRecordClaimAuditReport,type RecordClaimFindingInput,RECORD_CLAIM_STALE_DAYS} from './record-claims.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -117,6 +118,23 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,ClaimGroundingBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
   return buildClaimGroundingReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'audit_record_claim_consistency',description:'只读：报告/复测结论的记录锚定声明一致性审计（record-anchored claims）。对本任务及直接关联任务的发现读取报告文本，提取其中引用记录的声明（已修复/已解决、已验证/独立复核、证据版本 N、严重程度/severity），逐字段对照实际记录：修复声明对照 findings.status 与最新 completed finding_retests.verdict（及 finished_at 新鲜度，默认 30 天，stale_days 可调）；验证声明对照 findings.verification_status 与 finding_verifications 中当前 evidence_version 下的 state=verified 行；证据版本/严重程度对照 findings 字段；区分 stated/presupposed 投递方式，标记“记录存在但恰有一个字段不符”（one_field_mismatch，如 status=fixed 但最新复测 reproduced/inconclusive/缺失、verified 仅属于旧证据版本、引用过期复测）与多字段不符，输出 verdict（consistent/record_anchored_mismatch/no_claims）、逐条 fields 对照、signals（report_evidence_stale/expired_record_cited/verification_version_gap）、核查与改写建议。依据 arXiv:2612.39883（引用真实记录但错一个字段的放行攻击：如审批已过期；最多 96% 放行；单条消息被拒的声明经多轮后常被放行；guard 模型不标记）。只读：不修改漏洞/复测/验证状态、不自动改写报告、不替代人工复核。',schema:{type:'object',properties:{stale_days:{type:'integer',minimum:1,maximum:365,description:'复测记录新鲜度阈值（天），默认 30'}}},params:{},required:[],execute:async(p,c)=>{
+  const taskId=readTask(c,'audit_record_claim_consistency');
+  const now=Date.now();
+  const rawStale=Number(p.stale_days);
+  const staleDays=Number.isFinite(rawStale)&&rawStale>0?Math.floor(rawStale):RECORD_CLAIM_STALE_DAYS;
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildRecordClaimAuditReport([],now,undefined,staleDays);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,severity,status,verification_status,evidence_version,report_evidence_version,report_status,report FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as RecordClaimFindingInput[];
+  const retestRows=(await pool.query('SELECT id,finding_id,status,verdict,summary,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id',[ids])).rows;
+  const verRows=(await pool.query('SELECT id,finding_id,state,evidence_version,summary,finished_at,created_at FROM finding_verifications WHERE finding_id=ANY($1::bigint[]) ORDER BY id',[ids])).rows;
+  const byRetest=new Map<number,{id:unknown;status:unknown;verdict:unknown;summary:unknown;finished_at:unknown}[]>();
+  for(const r of retestRows){const key=Number(r.finding_id),list=byRetest.get(key)??[];list.push({id:r.id,status:r.status,verdict:r.verdict,summary:r.summary,finished_at:r.finished_at});byRetest.set(key,list);}
+  const byVer=new Map<number,{id:unknown;state:unknown;evidence_version:unknown;summary:unknown;finished_at:unknown;created_at:unknown}[]>();
+  for(const v of verRows){const key=Number(v.finding_id),list=byVer.get(key)??[];list.push({id:v.id,state:v.state,evidence_version:v.evidence_version,summary:v.summary,finished_at:v.finished_at,created_at:v.created_at});byVer.set(key,list);}
+  return buildRecordClaimAuditReport(detail.map(f=>({...f,retests:byRetest.get(Number(f.finding_id))??[],verifications:byVer.get(Number(f.finding_id))??[]})),now,undefined,staleDays);
  }});
  registerTool({key:'audit_verification_oracles',description:'只读：非 LLM 验证预言机证据审计。按漏洞类别（SQLi/盲注/SSTI/XXE/RCE 或命令注入/SSRF/XSS/开放重定向/文件上传/路径穿越/越权/信息泄露）判断证据中出现了哪些非 LLM 确认信号：带外回连 OOB、时间盲注延迟、错误签名、载荷反射、业务状态前后变化、命令/代码执行输出、内网/元数据内容、Location 跳转、文件访问证据、baseline+proof 对照差分；输出 verdict（oracle_confirmed/oracle_weak/oracle_missing）、已出现/期望/缺失预言机与下一步最小验证建议。依据 Pentest-Swarm-AI 的 non-LLM verification oracles（OOB/differential/timing）与 sekin.in 验证门槛。只读、不修改状态、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
   const taskId=readTask(c,'audit_verification_oracles');
