@@ -197,7 +197,7 @@ export function buildMaturityFinding(input: MaturityFindingInput): MaturityFindi
   reasons.push(`当前等级 L${level} ${MATURITY_LEVELS[level]}`);
   if (observed) reasons.push('L1 已观察：证据包含实际输出或 proof 流量');
   if (reproducible) reasons.push('L2 可复现：具备请求方法/路径/载荷或流量绑定');
-  if (differential) reasons.push(`L3 差分：${base.signals.control_source === 'baseline_binding' ? '已绑定 baseline 流量' : '文本对照比较'}`);
+  if (differential) reasons.push(`L3 差分：${base.signals.control_source === 'structured_diff' ? 'baseline 与 proof 结构化响应差异' : base.signals.control_source === 'baseline_binding' ? '已绑定 baseline 流量' : '文本对照比较'}`);
   if (independent) reasons.push('L4 独立复核：verification_status=verified');
   if (reproduced >= 1) reasons.push(`L5 跨会话复测复现 ${reproduced} 次`);
   if (reproduced >= 2) reasons.push('L6 持久复现：至少两次独立复测均 reproduced');

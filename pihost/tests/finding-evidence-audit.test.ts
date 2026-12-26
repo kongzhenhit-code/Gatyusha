@@ -118,7 +118,9 @@ test("同一条 IDOR 绑定 baseline + proof 流量并完成独立复核 → suf
   const audit = buildEvidenceAuditFinding(idorProven)!;
   assert.equal(audit.verdict, "sufficient");
   assert.equal(audit.score, 100);
-  assert.equal(audit.signals.control_source, "baseline_binding");
+  assert.equal(audit.signals.control_source, "structured_diff");
+  assert.equal(audit.signals.control_diff.meaningful, true);
+  assert.equal(audit.signals.control_diff.status_changed, true);
   assert.deepEqual(audit.bindings, {total: 2, baseline: 1, proof: 1, verification: 0, supporting: 0});
   assert.deepEqual(audit.missing, []);
   assert.deepEqual(audit.next_evidence, []);

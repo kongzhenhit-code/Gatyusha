@@ -91,3 +91,16 @@ npm run typecheck
 - 目前 `audit_finding_evidence` 是只读建议，不自动阻断报告发布；后续可与 `report-quality` / `checkFindingReport` 联动，在报告完成前对 `needs_control` / `insufficient` 给出提醒。
 - 未读取流量正文，仅用绑定角色与元数据；后续可对 `proof` 与 `baseline` 的响应做结构化差分（状态码/长度/关键字段），进一步降低对文本规则的依赖。
 - 对照规则仅覆盖认证/授权/会话类；支付、退款、竞态等业务逻辑类同样需要“状态前置/对照”（如 ARTEX 横评中“支付中”状态误判重放无效），后续可扩展业务状态对照词表。
+
+## 2026-12-27 增强：baseline/proof 结构化响应差分（L3）
+
+- `EvidenceBindingInput` 增补快照元数据字段：`binding_id`、`snapshot_id`、`req_hash`、`resp_hash`、`req_len`、`resp_len`、`content_type`。
+- `signals.control_diff` 输出 `{comparable, identical, meaningful, status_changed, resp_hash_equal, resp_len_delta, baseline_status, proof_status}`；`signals.control_source` 新增 `structured_diff`。
+- 判定：
+  - 同时存在 baseline 与 proof/verification 绑定且元数据可比较（状态码/响应哈希/长度至少一项）：
+    - 状态码相同（或未知）、响应哈希相同（或长度相同且哈希未给出）→ `identical=true`：**对照无效**，认证/授权类仍判 `needs_control`，理由说明“baseline 与 proof 响应完全一致”，建议更换真正去除权限/载荷的对照请求并用 `diff_finding_traffic` 核对。
+    - 状态码变化、响应哈希不同或长度差≠0 → `meaningful=true` → `control_source='structured_diff'`，成熟度 L3 理由显示“baseline 与 proof 结构化响应差异”。
+  - 无快照元数据时保持原行为（`baseline_binding`）。
+  - 对照绑定无效但证据文本包含对照差异时退回 `text_comparison`。
+- 工具查询：`audit_finding_evidence`、`assess_verification_maturity`、`audit_report_readiness`、`summarize_task_audits` 的绑定查询均带上 `snapshot_id/content_type/req_hash/resp_hash/req_len/resp_len`。
+- 单测：`pihost/tests/structured-control-diff.test.ts`（5 例）；`finding-evidence-audit.test.ts` 中 baseline+proof（403→200）断言更新为 `structured_diff`。

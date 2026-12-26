@@ -25,6 +25,24 @@ export interface EvidenceBindingInput {
   url?: unknown;
   status?: unknown;
   content_type?: unknown;
+  binding_id?: unknown;
+  snapshot_id?: unknown;
+  req_hash?: unknown;
+  resp_hash?: unknown;
+  req_len?: unknown;
+  resp_len?: unknown;
+}
+
+/** baseline 与 proof 绑定的结构化响应差分信号（替代仅看角色的文本启发式）。 */
+export interface ControlDiffSignal {
+  comparable: boolean;
+  identical: boolean;
+  meaningful: boolean;
+  status_changed: boolean;
+  resp_hash_equal: boolean | null;
+  resp_len_delta: number | null;
+  baseline_status: number | null;
+  proof_status: number | null;
 }
 
 export interface EvidenceAuditInput {
@@ -69,7 +87,8 @@ export interface EvidenceAuditFinding {
     observation: boolean;
     reproduction: boolean;
     control: boolean;
-    control_source: "none" | "baseline_binding" | "text_comparison";
+    control_source: "none" | "baseline_binding" | "structured_diff" | "text_comparison";
+    control_diff: ControlDiffSignal;
     proof_binding: boolean;
     success_claim: boolean;
     claim_conflict: boolean;
@@ -190,8 +209,68 @@ export function buildEvidenceAuditFinding(raw: EvidenceAuditInput): EvidenceAudi
 
   const requiresControl = isAuthClaim({ vulnclass, name, summary });
   const controlText = BASELINE_WORD.test(evidence) && (COMPARE_CONNECTOR.test(evidence) || (hasDenialStatus && hasSuccessStatus));
-  const hasControl = baselineBinding || controlText;
-  const controlSource: EvidenceAuditFinding["signals"]["control_source"] = baselineBinding ? "baseline_binding" : controlText ? "text_comparison" : "none";
+
+  // 结构化差分：对 baseline 与 proof/verification 绑定的快照元数据（状态码/响应哈希/长度）做确定性对比。
+  const baselineBindings = bindings.filter((b) => str(b.role).toLowerCase() === "baseline");
+  const proofBindings = bindings.filter((b) => ["proof", "verification"].includes(str(b.role).toLowerCase()));
+  const numOf = (v: unknown): number | null => {
+    const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v.trim()) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  const controlDiff: ControlDiffSignal = {
+    comparable: false,
+    identical: false,
+    meaningful: false,
+    status_changed: false,
+    resp_hash_equal: null,
+    resp_len_delta: null,
+    baseline_status: null,
+    proof_status: null,
+  };
+  if (baselineBindings.length > 0 && proofBindings.length > 0) {
+    let best: {comparable: boolean; bStatus: number | null; pStatus: number | null; hashEq: boolean | null; lenDelta: number | null} | null = null;
+    for (const b of baselineBindings) {
+      for (const p of proofBindings) {
+        const bStatus = numOf(b.status), pStatus = numOf(p.status);
+        const bHash = str(b.resp_hash), pHash = str(p.resp_hash);
+        const bLen = numOf(b.resp_len), pLen = numOf(p.resp_len);
+        const hashKnown = bHash.length > 0 && pHash.length > 0;
+        const lenKnown = bLen != null && pLen != null;
+        const statusKnown = bStatus != null && pStatus != null;
+        const comparable = hashKnown || lenKnown || statusKnown;
+        if (!comparable) continue;
+        const cand: {comparable: boolean; bStatus: number | null; pStatus: number | null; hashEq: boolean | null; lenDelta: number | null} = {comparable, bStatus, pStatus, hashEq: hashKnown ? bHash === pHash : null, lenDelta: lenKnown ? pLen! - bLen! : null};
+        // 优先采用信息量最大的配对（有哈希 > 有长度 > 仅状态码）
+        const rank = (x: typeof cand) => (x.hashEq != null ? 3 : 0) + (x.lenDelta != null ? 2 : 0) + (x.bStatus != null && x.pStatus != null ? 1 : 0);
+        if (!best || rank(cand) > rank(best)) best = cand;
+      }
+    }
+    if (best) {
+      const statusChanged = best.bStatus != null && best.pStatus != null && best.bStatus !== best.pStatus;
+      const statusEqual = best.bStatus == null || best.pStatus == null || best.bStatus === best.pStatus;
+      const lenEqual = best.lenDelta == null || best.lenDelta === 0;
+      const identical = statusEqual && best.hashEq !== false && lenEqual && (best.hashEq === true || best.lenDelta != null);
+      const meaningful = statusChanged || best.hashEq === false || (best.lenDelta != null && best.lenDelta !== 0);
+      controlDiff.comparable = true;
+      controlDiff.identical = identical;
+      controlDiff.meaningful = meaningful && !identical;
+      controlDiff.status_changed = statusChanged;
+      controlDiff.resp_hash_equal = best.hashEq;
+      controlDiff.resp_len_delta = best.lenDelta;
+      controlDiff.baseline_status = best.bStatus;
+      controlDiff.proof_status = best.pStatus;
+    }
+  }
+  const controlInvalid = baselineBinding && proofBinding && controlDiff.comparable && controlDiff.identical;
+  const structuredValid = baselineBinding && proofBinding && controlDiff.meaningful;
+  const hasControl = (baselineBinding && !controlInvalid) || controlText;
+  const controlSource: EvidenceAuditFinding["signals"]["control_source"] = structuredValid
+    ? "structured_diff"
+    : baselineBinding && !controlInvalid
+      ? "baseline_binding"
+      : controlText
+        ? "text_comparison"
+        : "none";
 
   const claimText = `${vulnclass}\n${name}\n${summary}`;
   const successClaim = SUCCESS_CLAIM.test(claimText);
@@ -240,8 +319,14 @@ export function buildEvidenceAuditFinding(raw: EvidenceAuditInput): EvidenceAudi
       passed: hasControl,
       weight: 20,
       detail: hasControl
-        ? (baselineBinding ? "已绑定 baseline 角色流量" : "证据文本包含基线/对照请求及其与验证请求的差异")
-        : "只展示了成功请求，缺少基线/对照（如不带凭证、低权限身份或去除参数后的请求）",
+        ? (structuredValid
+            ? "baseline 与 proof 存在结构化响应差异（状态码/响应哈希/长度）"
+            : baselineBinding
+              ? "已绑定 baseline 角色流量（未提供可比较的快照元数据，未做结构化差分）"
+              : "证据文本包含基线/对照请求及其与验证请求的差异")
+        : controlInvalid
+          ? "baseline 与 proof 响应完全一致（状态码/哈希/长度相同）：baseline 不能作为有效对照"
+          : "只展示了成功请求，缺少基线/对照（如不带凭证、低权限身份或去除参数后的请求）",
     });
   }
   checks.push(
@@ -286,7 +371,13 @@ export function buildEvidenceAuditFinding(raw: EvidenceAuditInput): EvidenceAudi
   if (requiresControl) reasons.push("结论属于认证/授权类，按对照差分规则审计");
   if (codes.length) reasons.push(`证据记录 HTTP 状态：${codes.join(", ")}`);
   if (!evidence && bindings.length) reasons.push("无内联证据正文，仅有流量绑定");
-  if (baselineBinding) reasons.push("已绑定 baseline 对照流量");
+  if (structuredValid) reasons.push(`已绑定 baseline 与 proof 流量且存在结构化差异（${[
+    controlDiff.status_changed ? `状态码 ${controlDiff.baseline_status}→${controlDiff.proof_status}` : "",
+    controlDiff.resp_hash_equal === false ? "响应哈希不同" : "",
+    controlDiff.resp_len_delta != null && controlDiff.resp_len_delta !== 0 ? `响应长度差 ${controlDiff.resp_len_delta}` : "",
+  ].filter(Boolean).join("，")}）`);
+  else if (controlInvalid) reasons.push("baseline 与 proof 响应结构化对比完全一致（状态码/响应哈希/长度相同）：baseline 不能作为有效对照（sekin.in：对照请求必须产生差异）");
+  else if (baselineBinding) reasons.push("已绑定 baseline 对照流量");
   if (controlText && !baselineBinding) reasons.push("证据文本包含对照请求与差异描述");
   if (proofBinding) reasons.push("已绑定 proof/verification 流量");
   if (verified) reasons.push("已完成独立复核");
@@ -299,6 +390,7 @@ export function buildEvidenceAuditFinding(raw: EvidenceAuditInput): EvidenceAudi
 
   const next: string[] = [];
   if (requiresControl && !hasControl) next.push("补一条对照请求（同端点、不带凭证或低权限身份/去除关键参数），记录其状态码或响应，并把对应对照流量标为 baseline 角色");
+  if (controlInvalid) next.push("baseline 与 proof 响应完全相同：更换真正去除权限/载荷的对照请求，或用 diff_finding_traffic 核对结构化差异后重新绑定");
   if (unsupportedSuccess || missing.includes("missing_observation") || missing.includes("missing_evidence")) next.push("补录实际观察到的成功响应状态、关键响应字段或命令输出，并绑定 proof 流量；不要只保留结论性描述");
   if (claimConflict) next.push("先复核结论：证据仅显示 401/403 或失败；若确实失败请降级/改状态，若另有绕过条件请补上成功的差异请求与响应");
   if (missing.includes("missing_reproduction")) next.push("补充可复现的请求方法、路径、参数/载荷（或绑定含方法与 URL 的流量）");
@@ -326,6 +418,7 @@ export function buildEvidenceAuditFinding(raw: EvidenceAuditInput): EvidenceAudi
       reproduction: hasReproduction,
       control: hasControl,
       control_source: controlSource,
+      control_diff: controlDiff,
       proof_binding: proofBinding,
       success_claim: successClaim,
       claim_conflict: claimConflict,

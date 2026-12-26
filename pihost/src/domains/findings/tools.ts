@@ -32,9 +32,9 @@ export function registerFindingReadTools(pool:Pool):void{
   const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
   if(!ids.length)return buildEvidenceAuditReport([]);
   const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as EvidenceAuditInput[];
-  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const bindingRows=(await pool.query('SELECT b.id AS binding_id,b.finding_id,b.role,b.note,s.id AS snapshot_id,s.method,s.url,s.status,s.content_type,s.req_hash,s.resp_hash,s.req_len,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
   const byFinding=new Map<number,EvidenceBindingInput[]>();
-  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status,content_type:b.content_type,binding_id:b.binding_id,snapshot_id:b.snapshot_id,req_hash:b.req_hash,resp_hash:b.resp_hash,req_len:b.req_len,resp_len:b.resp_len});byFinding.set(key,list);}
   return buildEvidenceAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'assess_verification_maturity',description:'只读：按验证成熟度阶梯 L0–L6 汇总本任务及直接关联任务确认漏洞：L0 仅声明 → L1 有观察输出 → L2 可复现 → L3 有对照差分 → L4 独立复核 verified（认证/授权类必须先有对照差分）→ L5 至少一次独立复测 reproduced → L6 至少两次独立复测 reproduced；同时给出修复确认、下一等级缺口、风险排序与报告就绪度建议。不修改漏洞/复核/复测状态，不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
@@ -43,9 +43,9 @@ export function registerFindingReadTools(pool:Pool):void{
   const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
   if(!ids.length)return buildVerificationMaturityReport([]);
   const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as MaturityFindingInput[];
-  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const bindingRows=(await pool.query('SELECT b.id AS binding_id,b.finding_id,b.role,b.note,s.id AS snapshot_id,s.method,s.url,s.status,s.content_type,s.req_hash,s.resp_hash,s.req_len,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
   const bindingsByFinding=new Map<number,EvidenceBindingInput[]>();
-  for(const b of bindingRows){const key=Number(b.finding_id),list=bindingsByFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});bindingsByFinding.set(key,list);}
+  for(const b of bindingRows){const key=Number(b.finding_id),list=bindingsByFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status,content_type:b.content_type,binding_id:b.binding_id,snapshot_id:b.snapshot_id,req_hash:b.req_hash,resp_hash:b.resp_hash,req_len:b.req_len,resp_len:b.resp_len});bindingsByFinding.set(key,list);}
   const retestRows=(await pool.query('SELECT finding_id,status,verdict,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
   const retestsByFinding=new Map<number,MaturityRetestInput[]>();
   for(const r of retestRows){const key=Number(r.finding_id),list=retestsByFinding.get(key)??[];list.push({status:r.status,verdict:r.verdict,finished_at:r.finished_at});retestsByFinding.set(key,list);}
@@ -68,9 +68,9 @@ export function registerFindingReadTools(pool:Pool):void{
   const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
   if(!ids.length)return buildReportReadinessReport([]);
   const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,report,report_status,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as ReadinessFindingInput[];
-  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const bindingRows=(await pool.query('SELECT b.id AS binding_id,b.finding_id,b.role,b.note,s.id AS snapshot_id,s.method,s.url,s.status,s.content_type,s.req_hash,s.resp_hash,s.req_len,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
   const byFinding=new Map<number,EvidenceBindingInput[]>();
-  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status,content_type:b.content_type,binding_id:b.binding_id,snapshot_id:b.snapshot_id,req_hash:b.req_hash,resp_hash:b.resp_hash,req_len:b.req_len,resp_len:b.resp_len});byFinding.set(key,list);}
   const retestRows=(await pool.query('SELECT finding_id,status,verdict,summary,evidence,notes,agent_key,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
   const retestsByFinding=new Map<number,RemediationRetestInput[]>();
   for(const r of retestRows){const key=Number(r.finding_id),list=retestsByFinding.get(key)??[];list.push({status:r.status,verdict:r.verdict,summary:r.summary,evidence:r.evidence,notes:r.notes,agent_key:r.agent_key,finished_at:r.finished_at});retestsByFinding.set(key,list);}
@@ -121,7 +121,7 @@ export function registerFindingReadTools(pool:Pool):void{
   const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
   if(!ids.length)return buildOracleAuditReport([]);
   const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,report,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as OracleFindingInput[];
-  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const bindingRows=(await pool.query('SELECT b.id AS binding_id,b.finding_id,b.role,b.note,s.id AS snapshot_id,s.method,s.url,s.status,s.content_type,s.req_hash,s.resp_hash,s.req_len,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
   const byFinding=new Map<number,OracleBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
   return buildOracleAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
