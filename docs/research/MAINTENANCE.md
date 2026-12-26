@@ -70,13 +70,16 @@
 | ARTEX Lite + CyberPersistBench（证据链可信度） | 真实性审计只报异常 detail，缺少可执行的最小修复步骤 | `ANOMALY_FIXES` + `anomaly.fix` + `next_checks`（stale_verification 三分支指引） |
 | FoFBench (arXiv:2612.40708) + Compare the Effects, Not the Run (2026-12-24) + SERA 2026 工具自主性论文 + ContextForge/fetch-mcp/CircleCI/Obot 公告（2026-12-22..26） | 记忆/持久化写入无过滤；注入评估缺反事实对照；已知漏洞库停在 12-21 | `audit_mcp_surface` 扩充版本库 + `mcp.memory_write_without_filtering` + `surface.counterfactual_injection_eval` 测试计划 |
 | Google Agent Mesh 5 CVE（2026-12-23）+ IBM ContextForge + FoFBench | MCP 静态观测到“可执行只读探测”之间缺少基线哈希、认证对照与写工具阻断模板 | `plan_mcp_readonly_probes`（tools/list 哈希/漂移 + 认证对照矩阵 + 只读探针 + 安全边界） |
+| AgenttackBench (arXiv:2612.30825) + I2R-Bench (arXiv:2612.21683) + KTH/FOI 基准 (arXiv:2612.08464) + FoFBench (arXiv:2612.40708) | 意图级 checkpoint 无法跨意图交接；无进展烧预算；里程碑声称完成无证据 | `audit_task_handoff`（任务级交接审计：续作队列 + 12 类缺口 + 里程碑证据断言） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
 1. ~~证据门与 report-jobs 发布流程联动~~（已完成：`report_quality.evidence_gate` 非阻断戳记）
 2. ~~将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据~~（已完成：baseline/proof 快照元数据 `control_diff` + `structured_diff` 差分源 + 完全一致对照判无效）
-3. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
+3. ~~任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）~~（已完成：`audit_task_handoff`，续作队列 + 12 类缺口码 + 里程碑 proves 证据断言 + stalled 判定）
 4. ~~MCP 攻击面从静态观测扩展到授权内最小只读探测模板~~（已完成：`plan_mcp_readonly_probes`，tools/list 规范化哈希/漂移 + 认证对照矩阵 + 只读探针 + 写工具阻断）
 5. ~~复核状态/证据版本的自动修复建议~~（已完成：`ANOMALY_FIXES` + `anomaly.fix` + `next_checks`，stale_verification 三分支独立指引）
 6. ~~对 audit_* 结果做任务级统一摘要~~（已完成：`summarize_task_audits`，14 种 flag + 风险分 0–100 + 优先级队列）
 7. ~~预言机缺口与证据门联动~~（已完成：`oracle_confirmation` checklist + `missing_oracle_confirmation` blocker + 弱预言机提醒）
+8. 结案复审（`confirm_completion_review`）前附带任务级 handoff 缺口摘要（只提醒、不阻断）
+9. 其他候选：持续检索新来源落地

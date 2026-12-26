@@ -8,6 +8,7 @@ import {registerTool,type ToolContext,type ToolSchema} from '../tools/gate.ts';
 import {ExplorationService,type GraphPayload} from './service.ts';
 import {PlannerReads} from './planner-reads.ts';
 import {buildTaskProgressReport,type ProgressNodeInput} from './progress.ts';
+import {buildTaskHandoffReport} from '../tasks/task-handoff.ts';
 const str={type:'string'},integer={type:'integer'},id={anyOf:[{type:'integer'},{type:'string',pattern:'^[0-9]+$'}]},idArray={type:'array',items:integer};
 const obj=(properties:Record<string,unknown>,required:string[]=[])=>({type:'object',properties,...(required.length?{required}:{})});
 export const GRAPH_TOOLS={
@@ -103,6 +104,26 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
       FROM exploration_nodes n LEFT JOIN findings f ON f.node_id=n.id
       WHERE n.exploration_id=$1 AND n.assessment_state='active' ORDER BY n.id`,[t.exploration_id])).rows as ProgressNodeInput[];
     return buildTaskProgressReport({task:t,nodes});
+  });
+
+  add('audit_task_handoff','只读：任务级长程上下文交接审计。汇总本任务全部意图、worker 检查点（worker_handoffs）、未完成目标、未回答跟进问题与已声称达成的里程碑，输出 verdict（ready_for_handoff/gaps_found/stalled）、按优先级排序的续作队列（含 next_step/阻塞项/检查点新旧）、12 类交接缺口（活跃意图缺检查点或下一步、检查点陈旧或引用不存在证据、阻塞项、last_error、已完成意图缺结论、目标无人推进、跟进问题未回答、里程碑无证据声称完成/无主/负责意图已结束）、可读交接摘要与建议。只读纯查询：不修改意图/检查点/目标状态，不自动重排任务，输出不构成新的执行授权。',obj({stale_hours:{type:'integer',minimum:1,maximum:720,description:'检查点陈旧阈值（小时），默认 24'}}),async(p,c)=>{
+    const taskId=task(c);
+    const t=(await pool.query('SELECT id,name,status,paused,updated_at FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];
+    if(!t)throw new Error('任务不存在');
+    const [intents,checkpoints,goals,followUps,evidence]=await Promise.all([
+      pool.query("SELECT id,title,state,attempts,last_error,updated_at FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND delete_reason IS NULL AND state<>'deleted' ORDER BY id",[taskId]),
+      pool.query('SELECT intent_id,revision,checkpoint,updated_at FROM worker_handoffs WHERE task_id=$1 ORDER BY intent_id',[taskId]),
+      pool.query(`SELECT n.id,n.title,n.state,n.payload->'resolution' AS resolution,
+        COALESCE((SELECT jsonb_agg(e.src_id ORDER BY e.src_id) FROM exploration_edges e WHERE e.dst_id=n.id AND e.rel='proves'),'[]'::jsonb) AS proof_ids
+        FROM exploration_nodes n WHERE n.task_id=$1 AND n.kind='goal' AND n.delete_reason IS NULL ORDER BY n.id`,[taskId]),
+      pool.query("SELECT id,payload#>>'{follow_up,question}' AS question,payload#>>'{follow_up,next_step}' AS next_step,payload#>>'{follow_up,state}' AS state,payload#>>'{follow_up,intent_id}' AS intent_id FROM exploration_nodes WHERE task_id=$1 AND kind='fact' AND assessment_state='active' AND delete_reason IS NULL AND payload#>>'{follow_up,state}' IN ('pending','dispatched') ORDER BY id",[taskId]),
+      pool.query("SELECT COALESCE(array_agg(id),'[]'::jsonb) AS ids FROM exploration_nodes WHERE task_id=$1 AND kind IN ('fact','finding') AND delete_reason IS NULL",[taskId]),
+    ]);
+    const goalRows=goals.rows as Array<{id:number;title?:unknown;state?:unknown;resolution?:unknown;proof_ids?:unknown}>;
+    const openGoals=goalRows.filter(g=>String(g.state??'')!=='met'&&!(g.resolution&&typeof g.resolution==='object'&&Object.keys(g.resolution as object).length));
+    const milestones=goalRows.filter(g=>String(g.state??'')==='met').map(g=>({id:`goal:${g.id}`,title:g.title,status:'done',claimed_complete:true,evidence_ids:Array.isArray(g.proof_ids)?g.proof_ids:[]}));
+    const stale=Number(p.stale_hours);
+    return buildTaskHandoffReport({task:t,intents:intents.rows,checkpoints:checkpoints.rows,open_goals:openGoals,follow_ups:followUps.rows,milestones,valid_evidence_ids:Array.isArray(evidence.rows[0]?.ids)?evidence.rows[0].ids:[],...(Number.isFinite(stale)&&stale>0?{stale_hours:stale}:{})});
   });
 
   add('list_goals','列本任务目标节点与 open/met 状态。',obj({}),async(_p,c)=>graph.nodes(task(c),'goal'));
