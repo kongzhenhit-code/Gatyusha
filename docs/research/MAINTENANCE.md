@@ -56,12 +56,16 @@
 | I2R-Bench (arXiv:2612.21683) | 利用成功幻觉、无效恢复循环 | `audit_finding_evidence` + `audit_task_progress`（无产出连击/停滞） |
 | CyberPersistBench (arXiv:2609.36573) | 自证通过 ≠ 原生校验 | `assess_verification_maturity`（L0–L6 验证成熟度阶梯） |
 | KTH/FOI 人类基准 (arXiv:2612.08464) | 无进展仍烧预算 | `audit_task_progress`（停滞阈值/收束建议） |
+| 2026-12-21 MCP CVE 集群 + Verno Index (568) + ADSH (arXiv:2612.40277) + HoneyAgent (arXiv:2612.36015) | AI Agent/MCP 攻击面漏测；注入测试缺结构化决策点；只看成功漏掉尝试 | `audit_mcp_surface`（攻击面审计 + 版本匹配 + ADSH 决策三元组测试计划 + 蜜罐建议） |
+| arXiv:2612.35982（证据清单 vs 自报置信度） | 依赖模型自报置信度过滤报告；非中性提示增加成本 | `audit_report_readiness`（发布前证据清单门，仅提醒） |
+| CyberWarBench（2026-12-22） | 修复回放只查原 PoC；93% “阻止攻击”靠绕行；密钥未撤销 | `audit_remediation_claims` + `audit_report_readiness`（remediation_red_flag） |
+| arXiv:2612.35982 / AIMultiple / ARTEX / CyberWarBench | 证据链时间线/哈希/跨漏洞复用/旧版本复核可伪造 | `audit_evidence_authenticity`（防伪造与时间线一致性审计） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
-1. 报告发布前证据门提醒（evidence-audit + diff + maturity 联动 report-quality/report-jobs，仅提醒/标注不自动改状态）
-2. 长程上下文交接（CHAP 式 handoff）
-3. AI Agent / MCP 攻击面测试 Skill（GaleOps 12-26：MCP/Tool/Agent CVE 98 条）
-4. 业务状态前提对照清单（支付/退款/竞态）
-5. 将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据
-6. 复测/复核证据的防伪造审计（哈希链、会话来源校验）
+1. 证据门与 report-jobs 发布流程的实际联动（在发布前自动附带 `audit_report_readiness` 的 hold/提醒，仅提示不阻断）
+2. 业务状态前提对照清单（支付/退款/竞态；AIMultiple：22/24 模型报告答案集之外的业务逻辑错误）
+3. 将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据（结构化响应差异替代文本启发式）
+4. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
+5. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
+6. 复核状态/证据版本的自动修复建议（authenticity 已检测 stale_verification，考虑补最小修复指引）

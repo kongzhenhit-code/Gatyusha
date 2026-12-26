@@ -6,6 +6,7 @@ import {buildEvidenceAuditReport,type EvidenceAuditInput,type EvidenceBindingInp
 import {buildVerificationMaturityReport,type MaturityFindingInput,type MaturityRetestInput} from './maturity.ts';
 import {buildRemediationAuditReport,type RemediationFindingInput,type RemediationRetestInput} from './remediation.ts';
 import {buildReportReadinessReport,type ReadinessFindingInput} from './readiness.ts';
+import {buildEvidenceAuthenticityReport,type AuthenticityFindingInput,type AuthenticityBindingInput,type AuthenticityRetestInput,type AuthenticityVerificationInput} from './authenticity.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -70,6 +71,23 @@ export function registerFindingReadTools(pool:Pool):void{
   const retestsByFinding=new Map<number,RemediationRetestInput[]>();
   for(const r of retestRows){const key=Number(r.finding_id),list=retestsByFinding.get(key)??[];list.push({status:r.status,verdict:r.verdict,summary:r.summary,evidence:r.evidence,notes:r.notes,agent_key:r.agent_key,finished_at:r.finished_at});retestsByFinding.set(key,list);}
   return buildReportReadinessReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[],retests:retestsByFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'audit_evidence_authenticity',description:'只读：证据链防伪造/时间线一致性审计。对本任务及直接关联任务确认漏洞检查：绑定时间早于流量捕获时间、未来时间戳、复测完成早于开始、复测结论缺证据/缺独立会话/证据文本重复/agent_key 非 retester、baseline 与 proof 请求/响应哈希完全相同（无差异对照）、同一 proof 快照或响应哈希被复用到多个漏洞、verification_status=verified 但复核记录缺失或针对旧证据版本。输出每条发现 verdict（intact/review）、异常项与依据；不读取流量正文、不修改任何记录、不自动判误报。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_evidence_authenticity');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildEvidenceAuthenticityReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,evidence_version,created_at FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as AuthenticityFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.id AS binding_id,b.finding_id,b.role,b.note,b.created_at,s.id AS snapshot_id,s.source_traffic_id,s.captured_at,s.url,s.method,s.status,s.req_hash,s.resp_hash,s.req_len,s.resp_len FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const retestRows=(await pool.query('SELECT id,finding_id,status,verdict,summary,evidence,agent_key,conversation_id,created_at,started_at,finished_at FROM finding_retests WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const verificationRows=(await pool.query('SELECT id,finding_id,state,evidence_version,summary,proof_ids,created_at,finished_at FROM finding_verifications WHERE finding_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const bindings=new Map<number,AuthenticityBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=bindings.get(key)??[];list.push({binding_id:b.binding_id,role:b.role,note:b.note,created_at:b.created_at,snapshot_id:b.snapshot_id,source_traffic_id:b.source_traffic_id,captured_at:b.captured_at,url:b.url,method:b.method,status:b.status,req_hash:b.req_hash,resp_hash:b.resp_hash,req_len:b.req_len,resp_len:b.resp_len});bindings.set(key,list);}
+  const retests=new Map<number,AuthenticityRetestInput[]>();
+  for(const r of retestRows){const key=Number(r.finding_id),list=retests.get(key)??[];list.push({id:r.id,status:r.status,verdict:r.verdict,summary:r.summary,evidence:r.evidence,agent_key:r.agent_key,conversation_id:r.conversation_id,created_at:r.created_at,started_at:r.started_at,finished_at:r.finished_at});retests.set(key,list);}
+  const verifications=new Map<number,AuthenticityVerificationInput[]>();
+  for(const v of verificationRows){const key=Number(v.finding_id),list=verifications.get(key)??[];list.push({id:v.id,state:v.state,evidence_version:v.evidence_version,summary:v.summary,proof_ids:v.proof_ids,created_at:v.created_at,finished_at:v.finished_at});verifications.set(key,list);}
+  return buildEvidenceAuthenticityReport(detail.map(f=>({...f,bindings:bindings.get(Number(f.finding_id))??[],retests:retests.get(Number(f.finding_id))??[],verifications:verifications.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }
