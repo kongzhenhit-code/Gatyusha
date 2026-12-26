@@ -9,6 +9,7 @@ import {buildReportReadinessReport,type ReadinessFindingInput} from './readiness
 import {buildEvidenceAuthenticityReport,type AuthenticityFindingInput,type AuthenticityBindingInput,type AuthenticityRetestInput,type AuthenticityVerificationInput} from './authenticity.ts';
 import {buildBusinessLogicAuditReport,type BusinessLogicBindingInput,type BusinessLogicFindingInput} from './business-logic.ts';
 import {buildClaimGroundingReport,type ClaimGroundingBindingInput,type ClaimGroundingFindingInput} from './claim-grounding.ts';
+import {buildOracleAuditReport,type OracleBindingInput,type OracleFindingInput} from './oracles.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
  const service=new FindingReads(pool);
@@ -112,6 +113,17 @@ export function registerFindingReadTools(pool:Pool):void{
   const byFinding=new Map<number,ClaimGroundingBindingInput[]>();
   for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
   return buildClaimGroundingReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
+ }});
+ registerTool({key:'audit_verification_oracles',description:'只读：非 LLM 验证预言机证据审计。按漏洞类别（SQLi/盲注/SSTI/XXE/RCE 或命令注入/SSRF/XSS/开放重定向/文件上传/路径穿越/越权/信息泄露）判断证据中出现了哪些非 LLM 确认信号：带外回连 OOB、时间盲注延迟、错误签名、载荷反射、业务状态前后变化、命令/代码执行输出、内网/元数据内容、Location 跳转、文件访问证据、baseline+proof 对照差分；输出 verdict（oracle_confirmed/oracle_weak/oracle_missing）、已出现/期望/缺失预言机与下一步最小验证建议。依据 Pentest-Swarm-AI 的 non-LLM verification oracles（OOB/differential/timing）与 sekin.in 验证门槛。只读、不修改状态、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_verification_oracles');
+  const rows=await service.list(taskId);
+  const ids=[...new Set(rows.map(row=>Number(row.finding_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return buildOracleAuditReport([]);
+  const detail=(await pool.query('SELECT id AS finding_id,vulnclass,name,summary,evidence,severity,status,verification_status,report,report_quality FROM findings WHERE id=ANY($1::bigint[]) ORDER BY id',[ids])).rows as OracleFindingInput[];
+  const bindingRows=(await pool.query('SELECT b.finding_id,b.role,b.note,s.method,s.url,s.status FROM finding_traffic_bindings b JOIN traffic_evidence_snapshots s ON s.id=b.snapshot_id WHERE b.finding_id=ANY($1::bigint[]) ORDER BY b.finding_id,b.position,b.id',[ids])).rows;
+  const byFinding=new Map<number,OracleBindingInput[]>();
+  for(const b of bindingRows){const key=Number(b.finding_id),list=byFinding.get(key)??[];list.push({role:b.role,note:b.note,method:b.method,url:b.url,status:b.status});byFinding.set(key,list);}
+  return buildOracleAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'get_task_node_detail',description:'读取指定任务或直接关联任务的探索节点完整内容及明确的漏洞编号。',schema:{type:'object',properties:{task_id:{type:'string'},id:{type:'integer'}},required:['task_id','id']},params:{},required:[],execute:async p=>{if(Number(p.id)<=0)throw new Error('id 必填');const node=await service.node(await task(p),Number(p.id));if(!node)throw new Error(absent(Number(p.id)));return node;}});
 }

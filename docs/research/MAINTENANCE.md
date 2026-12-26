@@ -62,6 +62,7 @@
 | arXiv:2612.35982 / AIMultiple / ARTEX / CyberWarBench | 证据链时间线/哈希/跨漏洞复用/旧版本复核可伪造 | `audit_evidence_authenticity`（防伪造与时间线一致性审计） |
 | AIMultiple（22/24 模型报告答案集外业务逻辑错误）+ 报告规范（内部账本≠外部损失） | 业务逻辑发现缺初始状态/前后变化/对照，把历史已退款订单当可重放前提 | `audit_business_logic_preconditions`（状态前提对照审计） |
 | ARTEX Lite（引文真实≠证据支持）+ I2R-Bench（利用成功幻觉）+ report-quality 规则 | 结论数字无依据、“任意/所有/无限”外推、无执行输出却称 RCE | `audit_claim_grounding`（结论-证据一致性审计） |
+| Pentest-Swarm-AI（non-LLM verification oracles：OOB/differential/timing）+ sekin.in 门槛 + ARTEX 社区版 quote verification | 证据只有 LLM 自述/普通 200 响应，缺可复核的非 LLM 确认；不同漏洞类别缺对应预言机 | `audit_verification_oracles`（按类别判定预言机命中/缺口与补证建议） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -71,3 +72,4 @@
 4. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
 5. 复核状态/证据版本的自动修复建议（authenticity 已检测 stale_verification，考虑补最小修复指引）
 6. 对 audit_* 结果做任务级统一摘要（一个工具汇总证据门/修复/真实性/业务前提/结论一致性的高风险项）
+7. 将预言机缺口（`audit_verification_oracles` 的 `oracle_missing`/`oracle_gap`）与 `audit_report_readiness` 门联动为发布前 blocker（仅提示）
