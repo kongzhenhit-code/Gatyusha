@@ -69,13 +69,14 @@
 | sekin.in 验证门槛（对照请求必须产生差异）+ 证据审计限制 | baseline 与 proof 绑定存在但响应完全相同（同一页面）被当作有效对照 | `evidence-audit` 增加 baseline/proof 结构化响应差分 `control_diff` / `structured_diff` |
 | ARTEX Lite + CyberPersistBench（证据链可信度） | 真实性审计只报异常 detail，缺少可执行的最小修复步骤 | `ANOMALY_FIXES` + `anomaly.fix` + `next_checks`（stale_verification 三分支指引） |
 | FoFBench (arXiv:2612.40708) + Compare the Effects, Not the Run (2026-12-24) + SERA 2026 工具自主性论文 + ContextForge/fetch-mcp/CircleCI/Obot 公告（2026-12-22..26） | 记忆/持久化写入无过滤；注入评估缺反事实对照；已知漏洞库停在 12-21 | `audit_mcp_surface` 扩充版本库 + `mcp.memory_write_without_filtering` + `surface.counterfactual_injection_eval` 测试计划 |
+| Google Agent Mesh 5 CVE（2026-12-23）+ IBM ContextForge + FoFBench | MCP 静态观测到“可执行只读探测”之间缺少基线哈希、认证对照与写工具阻断模板 | `plan_mcp_readonly_probes`（tools/list 哈希/漂移 + 认证对照矩阵 + 只读探针 + 安全边界） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
 1. ~~证据门与 report-jobs 发布流程联动~~（已完成：`report_quality.evidence_gate` 非阻断戳记）
 2. ~~将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据~~（已完成：baseline/proof 快照元数据 `control_diff` + `structured_diff` 差分源 + 完全一致对照判无效）
 3. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
-4. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
+4. ~~MCP 攻击面从静态观测扩展到授权内最小只读探测模板~~（已完成：`plan_mcp_readonly_probes`，tools/list 规范化哈希/漂移 + 认证对照矩阵 + 只读探针 + 写工具阻断）
 5. ~~复核状态/证据版本的自动修复建议~~（已完成：`ANOMALY_FIXES` + `anomaly.fix` + `next_checks`，stale_verification 三分支独立指引）
 6. ~~对 audit_* 结果做任务级统一摘要~~（已完成：`summarize_task_audits`，14 种 flag + 风险分 0–100 + 优先级队列）
 7. ~~预言机缺口与证据门联动~~（已完成：`oracle_confirmation` checklist + `missing_oracle_confirmation` blocker + 弱预言机提醒）
