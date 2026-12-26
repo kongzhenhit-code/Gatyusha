@@ -49,3 +49,27 @@ cd pihost
 node --import tsx --test tests/report-readiness.test.ts   # 11/11 pass
 npm run typecheck                                         # pass
 ```
+
+## 与报告发布流程联动（evidence_gate 戳记）
+
+`FindingReports.finish()` 在每条发现报告进入 `completed / needs_evidence / awaiting_verification / pending` 时调用 `buildEvidenceGateStamp()`（`readiness.ts`），把非阻断证据门戳记合并进 `findings.report_quality.evidence_gate`：
+
+```json
+{
+  "gate": "clear | review_recommended | hold",
+  "decision": "publish | publish_with_caveats | hold",
+  "advisory": true,
+  "blocking": false,
+  "level": 3,
+  "checklist_passed": 3,
+  "checklist_total": 4,
+  "blockers": ["..."],
+  "reminders": ["..."],
+  "note": "仅提醒证据门（audit_report_readiness），不阻断报告发布；gate=hold 表示建议人工复核后再对外交付。",
+  "computed_at": "2026-12-27T00:00:00.000Z"
+}
+```
+
+- 只增加提醒字段：不改变 `report_status`、不改写报告正文、不做阻断判断；内部异常吞掉（`evidenceGate=null`）不影响原发布流程。
+- checklist_total 仅统计 required 检查项（observation / reproduction / control_baseline（认证类必需）/ independent_verified / report_written）。
+- 单测：`pihost/tests/report-evidence-gate.test.ts`（5 例）。

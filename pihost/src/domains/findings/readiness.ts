@@ -377,3 +377,42 @@ export function buildReportReadinessReport(inputs: ReadinessFindingInput[], limi
     ],
   };
 }
+
+export interface EvidenceGateStamp {
+  gate: ReadinessGate;
+  decision: ReadinessDecision;
+  advisory: true;
+  blocking: false;
+  level: number;
+  checklist_passed: number;
+  checklist_total: number;
+  blockers: string[];
+  reminders: string[];
+  note: string;
+  computed_at: string;
+}
+
+/**
+ * 发布流程（finding_report_jobs 完成/待补证状态）附带的证据门戳记。
+ * 仅写入 report_quality.evidence_gate 作为提醒，不改变 report_status、不阻断发布。
+ */
+export function buildEvidenceGateStamp(input: ReadinessFindingInput, now = Date.now()): EvidenceGateStamp | null {
+  const evaluated = evaluateFindingReadiness(input);
+  const r = evaluated.result;
+  if (!r) return null;
+  const gate: ReadinessGate = r.decision === 'publish' ? 'clear' : r.decision === 'publish_with_caveats' ? 'review_recommended' : 'hold';
+  const required = r.checklist.filter((c) => c.required);
+  return {
+    gate,
+    decision: r.decision,
+    advisory: true,
+    blocking: false,
+    level: r.level,
+    checklist_passed: required.filter((c) => c.passed).length,
+    checklist_total: required.length,
+    blockers: r.blockers.slice(0, 8),
+    reminders: r.reminders.slice(0, 8),
+    note: '仅提醒证据门（audit_report_readiness），不阻断报告发布；gate=hold 表示建议人工复核后再对外交付。',
+    computed_at: new Date(now).toISOString(),
+  };
+}

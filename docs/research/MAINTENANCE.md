@@ -63,10 +63,11 @@
 | AIMultiple（22/24 模型报告答案集外业务逻辑错误）+ 报告规范（内部账本≠外部损失） | 业务逻辑发现缺初始状态/前后变化/对照，把历史已退款订单当可重放前提 | `audit_business_logic_preconditions`（状态前提对照审计） |
 | ARTEX Lite（引文真实≠证据支持）+ I2R-Bench（利用成功幻觉）+ report-quality 规则 | 结论数字无依据、“任意/所有/无限”外推、无执行输出却称 RCE | `audit_claim_grounding`（结论-证据一致性审计） |
 | Pentest-Swarm-AI（non-LLM verification oracles：OOB/differential/timing）+ sekin.in 门槛 + ARTEX 社区版 quote verification | 证据只有 LLM 自述/普通 200 响应，缺可复核的非 LLM 确认；不同漏洞类别缺对应预言机 | `audit_verification_oracles`（按类别判定预言机命中/缺口与补证建议） |
+| arXiv:2612.35982（证据清单过滤） | 证据门只在人工调用时生效，报告发布节点不附带提醒 | `report-jobs` 发布时写入 `report_quality.evidence_gate`（非阻断戳记） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
-1. 证据门与 report-jobs 发布流程的实际联动（在发布前自动附带 `audit_report_readiness` 的 hold/提醒，仅提示不阻断）
+1. ~~证据门与 report-jobs 发布流程联动~~（已完成：`report_quality.evidence_gate` 非阻断戳记）
 2. 将 `diff_finding_traffic` 差分结果接入 `evidence-audit` 的 L3 判据（结构化响应差异替代文本启发式）
 3. 任务级长程上下文交接（现有 `worker handoffs` 为意图级 checkpoint，评估任务级 handoff/里程碑断言缺口）
 4. MCP 攻击面从静态观测扩展到授权内最小只读探测模板（tools/list 基线哈希、认证对照）
