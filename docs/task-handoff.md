@@ -92,10 +92,28 @@
 - 里程碑来自 `goal state='met'` 的映射；`met` 但缺少 `proves` 边的历史数据会被报为 `milestone_claimed_without_evidence`。
 - 交接摘要不是新的执行授权：续作仍须遵守任务原始授权、范围与约束。
 
+## 结案复审附带提醒（`completion-review.ts` → `handoff_advisory`）
+
+`buildCompletionHandoffAdvisory(input, now?)` 复用 `buildTaskHandoffReport`，把缺口按 `high → medium → low` 稳定排序取前 5 条（`COMPLETION_HANDOFF_TOP_GAPS=5`），输出：
+
+```ts
+{
+  advisory: true, blocking: false,
+  verdict, stalled,
+  counts: {gaps_high, gaps_medium, gaps_low, active_intents, without_checkpoint, stale_checkpoints, milestones_unverified},
+  top_gaps: [{code, severity, intent_id?, milestone_id?, detail, recommendation}],
+  brief: string[],          // handoff_brief 前 9 行
+  note: string              // 明确“仅提醒、不阻断结案；不改变目标达成与未完成工作的结案判定”
+}
+```
+
+接入点：`pihost/src/domains/tasks/completion-review.ts` 的 `snapshot()` 在计算 `required` 后，用已取的 goals/followUps 加查 intents / worker_handoffs / 证据 id 集合，附带 `handoff_advisory`；查询失败或任务不存在时省略该字段（try/catch），**绝不阻断结案复审**，且不参与 `completionRevision` 哈希。
+
 ## 验证
 
 ```sh
 cd pihost
-node --import tsx --test tests/task-handoff.test.ts   # 11/11 pass
-npm run typecheck                                     # pass
+node --import tsx --test tests/task-handoff.test.ts                # 11/11 pass
+node --import tsx --test tests/completion-handoff-advisory.test.ts # 3/3 pass
+npm run typecheck                                                  # pass
 ```

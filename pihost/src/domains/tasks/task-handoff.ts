@@ -146,6 +146,75 @@ export interface TaskHandoffReport {
 
 export const HANDOFF_GAP_OUTPUT_LIMIT = 100;
 
+/** 结案复审附带的任务级交接提醒：只提醒、不阻断，不改变结案判定。 */
+export interface CompletionHandoffAdvisory {
+  advisory: true;
+  blocking: false;
+  verdict: TaskHandoffReport['verdict'];
+  stalled: boolean;
+  counts: {
+    gaps_high: number;
+    gaps_medium: number;
+    gaps_low: number;
+    active_intents: number;
+    without_checkpoint: number;
+    stale_checkpoints: number;
+    milestones_unverified: number;
+  };
+  top_gaps: Array<{
+    code: TaskHandoffGapCode;
+    severity: 'high' | 'medium' | 'low';
+    intent_id?: number;
+    milestone_id?: string;
+    detail: string;
+    recommendation: string;
+  }>;
+  brief: string[];
+  note: string;
+}
+
+export const COMPLETION_HANDOFF_TOP_GAPS = 5;
+
+const SEVERITY_ORDER: Record<TaskHandoffGap['severity'], number> = {high: 0, medium: 1, low: 2};
+
+/**
+ * 供结案复审（confirm_completion_review）附带的只读提醒摘要。
+ * 仅重排/截断 buildTaskHandoffReport 的缺口，不修改任何输入，不参与阻断判定。
+ */
+export function buildCompletionHandoffAdvisory(input: TaskHandoffInput, now = Date.now()): CompletionHandoffAdvisory {
+  const report = buildTaskHandoffReport(input, now);
+  const ordered = report.gaps
+    .map((gap, index) => ({gap, index}))
+    .sort((a, b) => SEVERITY_ORDER[a.gap.severity] - SEVERITY_ORDER[b.gap.severity] || a.index - b.index)
+    .slice(0, COMPLETION_HANDOFF_TOP_GAPS)
+    .map(({gap}) => ({
+      code: gap.code,
+      severity: gap.severity,
+      ...(gap.intent_id != null ? {intent_id: gap.intent_id} : {}),
+      ...(gap.milestone_id != null ? {milestone_id: gap.milestone_id} : {}),
+      detail: gap.detail,
+      recommendation: gap.recommendation,
+    }));
+  return {
+    advisory: true,
+    blocking: false,
+    verdict: report.verdict,
+    stalled: report.stalled,
+    counts: {
+      gaps_high: report.summary.gaps_high,
+      gaps_medium: report.summary.gaps_medium,
+      gaps_low: report.summary.gaps_low,
+      active_intents: report.summary.active_intents,
+      without_checkpoint: report.summary.without_checkpoint,
+      stale_checkpoints: report.summary.stale_checkpoints,
+      milestones_unverified: report.summary.milestones_unverified,
+    },
+    top_gaps: ordered,
+    brief: report.handoff_brief.slice(0, 9),
+    note: '仅提醒、不阻断结案：交接缺口反映续作信息完整性（检查点/下一步/里程碑证据），不改变目标达成与未完成工作的结案判定；确认结案前请先处理 high/medium 缺口或逐项说明理由。',
+  };
+}
+
 const DONE_STATES = new Set(['completed', 'complete', 'done', 'closed', 'stopped', 'exhausted', 'cancelled', 'canceled', 'failed', 'fixed']);
 const BLOCKED_STATES = new Set(['blocked', 'paused', 'waiting']);
 const STALE_TOLERANCE_MS = 5 * 60 * 1000;

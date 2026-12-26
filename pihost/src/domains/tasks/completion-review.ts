@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {pendingFindingValidations} from '../findings/report-validation.ts';
 import {pendingHypotheses} from './hypotheses.ts';
+import {buildCompletionHandoffAdvisory,type CompletionHandoffAdvisory} from './task-handoff.ts';
 
 type DB=Pick<Pool,'query'>;
 type Row=Record<string,any>;
@@ -16,6 +17,7 @@ export interface CompletionConfirmation {token:string;reason:string;evidence_ids
 export interface CompletionReviewContext {
  required:boolean;token?:string;revision?:string;status?:'pending'|'confirmed';
  goals:Row[];unfinished_intents:Row[];pending_follow_ups:Row[];pending_finding_validations:Row[];pending_hypotheses:Row[];request_sources:Row[];
+ handoff_advisory?:CompletionHandoffAdvisory;
 }
 
 /** A disposition applies to one version of one attempt, never to future work. */
@@ -82,7 +84,7 @@ export async function completionRevision(db:DB,taskId:number):Promise<string>{
 }
 
 async function snapshot(db:DB,taskId:number):Promise<CompletionReviewContext>{
- const task=(await db.query('SELECT status,paused,queued,execution_mode,original_request,goal,description FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];
+ const task=(await db.query('SELECT id,name,status,paused,queued,execution_mode,original_request,goal,description,updated_at FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];
  const goals=(await db.query(`SELECT n.id,n.state,n.payload->>'text' AS text,n.payload->>'objective_type' AS objective_type,n.payload->'resolution' AS resolution,
   COALESCE((SELECT jsonb_agg(e.src_id ORDER BY e.src_id) FROM exploration_edges e WHERE e.dst_id=n.id AND e.rel=CASE WHEN n.state='met' THEN 'proves' ELSE 'resolves' END),'[]'::jsonb) AS evidence_ids
   FROM exploration_nodes n WHERE n.task_id=$1 AND n.kind='goal' ORDER BY n.id`,[taskId])).rows;
@@ -99,7 +101,19 @@ async function snapshot(db:DB,taskId:number):Promise<CompletionReviewContext>{
  const active=(await db.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused') LIMIT 1",[taskId])).rowCount;
  const closed=goals.length>0&&goals.every(g=>g.state==='met'||['tested_negative','blocked'].includes(g.resolution?.outcome));
  const required=!!task&&task.status==='running'&&!task.paused&&!task.queued&&task.execution_mode!=='continuous'&&!active&&closed;
- return {required,goals,unfinished_intents:unfinished,pending_follow_ups:followUps,pending_finding_validations:validations,pending_hypotheses:hypotheses,request_sources:requestSources};
+ // 任务级交接提醒：只读聚合，失败时省略（绝不阻断结案复审）
+ let handoff:CompletionHandoffAdvisory|undefined;
+ if(task){try{
+  const intents=(await db.query("SELECT id,title,state,attempts,last_error,updated_at FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND delete_reason IS NULL AND state<>'deleted' ORDER BY id",[taskId])).rows;
+  const checkpoints=(await db.query('SELECT intent_id,revision,checkpoint,updated_at FROM worker_handoffs WHERE task_id=$1 ORDER BY intent_id',[taskId])).rows;
+  const evidenceIds=(await db.query("SELECT COALESCE(array_agg(id),'[]'::jsonb) AS ids FROM exploration_nodes WHERE task_id=$1 AND kind IN ('fact','finding') AND delete_reason IS NULL",[taskId])).rows[0]?.ids;
+  handoff=buildCompletionHandoffAdvisory({task,intents,checkpoints,
+   open_goals:goals.filter(g=>g.state!=='met').map(g=>({id:g.id,title:g.text,state:g.state,resolution:g.resolution})),
+   follow_ups:followUps.map(f=>({id:f.fact_id,question:f.question,next_step:f.next_step,state:f.state,intent_id:f.intent_id})),
+   milestones:goals.filter(g=>g.state==='met').map(g=>({id:`goal:${g.id}`,title:g.text,status:'done',claimed_complete:true,evidence_ids:Array.isArray(g.evidence_ids)?g.evidence_ids:[]})),
+   valid_evidence_ids:Array.isArray(evidenceIds)?evidenceIds:[]});
+ }catch{/* advisory only; never block the review */}}
+ return {required,goals,unfinished_intents:unfinished,pending_follow_ups:followUps,pending_finding_validations:validations,pending_hypotheses:hypotheses,request_sources:requestSources,...(handoff?{handoff_advisory:handoff}:{})};
 }
 
 /** Only the host supplies this challenge as a planning-round input. No tool refreshes it. */
