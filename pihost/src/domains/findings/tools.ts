@@ -13,6 +13,7 @@ import {buildOracleAuditReport,type OracleBindingInput,type OracleFindingInput} 
 import {buildTaskAuditSummary,type TaskAuditBindingInput,type TaskAuditRetestInput,type TaskAuditFindingInput} from './task-audit.ts';
 import {buildAdjudicationReport,type AdjudicationBindingInput,type AdjudicationFindingInput} from './adjudication.ts';
 import {buildGateCalibrationReport} from './gate-calibration.ts';
+import {buildToolRegistryReport} from '../tools/registry-audit.ts';
 import {buildExperienceHygieneReport,type ExperienceUseInput} from '../tasks/experience-hygiene.ts';
 import {buildMemoryIntegrityReport} from '../tasks/memory-integrity.ts';
 import {buildRecordClaimAuditReport,type RecordClaimFindingInput,RECORD_CLAIM_STALE_DAYS} from './record-claims.ts';
@@ -149,6 +150,13 @@ export function registerFindingReadTools(pool:Pool):void{
   return buildOracleAuditReport(detail.map(f=>({...f,bindings:byFinding.get(Number(f.finding_id))??[]})));
  }});
  registerTool({key:'audit_gate_calibration',description:'只读：证据门校准自检。对内置的已知坏/已知好合成夹具运行六个确定性审计门（证据门戳记/非 LLM 预言机/结论-证据一致性/证据链真实性/PoC 独立回放判定/任务交接审计），输出每个门的登记表（比较什么、输入来自应用记录还是模型文本、如何避免自指）、夹具通过/失败清单、已知坏检出数与已知好误报数、verdict（calibrated/drift_detected）与建议。依据 arXiv:2612.40769（门需命名比较对象、用已知坏输入测试、永不把通过当作结论正确；某门用包含报告自身的白名单比对）。不读取任务数据、不执行请求/代码、不修改状态；校准通过不代表任何具体发现结论正确。',schema:{type:'object',properties:{}},params:{},required:[],execute:async()=>buildGateCalibrationReport()});
+ registerTool({key:'audit_tool_registry',description:'只读：工具注册表可见性与默认值一致性审计。读取 tools 与 tool_defaults 两张表做静态一致性检查：①unexposed_tool（agents 为空——按可见性门 enabled && agents.includes(agentKey) 对全部 agent 不可见）；②missing_default（系统工具缺 tool_defaults 行，reset() 无法回填默认值）；③agents_drift / schema_drift / description_drift（tools 与 tool_defaults 漂移，重置会静默改写可见 agent 集、schema 或描述）；④unknown_agent_role（agents 含未知/拼错角色，精确匹配永不命中）；⑤duplicate_agent_role、empty_description、invalid_schema、orphan_default（tool_defaults 有无对应 tools 行的残留 key，reset() 会按默认重新插入并启用系统工具）。输出 verdict（clean/issues_found/empty）、summary、按严重度排序的逐工具 issues 与 action（ok/note/review/fix）、by_code、建议与限制。依据 LLM4Pentest SoK（arXiv:2612.28153：工具定义了却从未注册给任何 agent 的注册/可见性静默缺失）与本仓库 assembly.ts 可见性门、service.reset() 默认回填。只读：不修改 tools/tool_defaults、不调整任何 agent 可见性或 enabled 状态、不执行工具；不检查 engine.ts/PENTEST_TOOLS 代码层硬编码列表与运行时审批门，不替代人工复核。',schema:{type:'object',properties:{limit:{type:'integer',minimum:1,maximum:200,description:'返回条数上限，默认 100'}}},params:{},required:[],execute:async(p)=>{
+  const raw=Number(p.limit);
+  const limit=Number.isFinite(raw)&&raw>0?Math.min(200,Math.floor(raw)):undefined;
+  const tRows=(await pool.query('SELECT key,description,schema,agents,enabled,system,kind FROM tools ORDER BY key')).rows;
+  const dRows=(await pool.query('SELECT key,description,schema,agents FROM tool_defaults ORDER BY key')).rows;
+  return buildToolRegistryReport(tRows,dRows,limit);
+ }});
  registerTool({key:'audit_experience_hygiene',description:'只读：经验条目适用条件与反向修订审计。审计本任务产出或在本任务被使用过的经验条目（experience_entries + experience_uses）：是否被 contradicted 反馈后仍未修订却保持 ready/candidate、是否只增不改（revision=1 且有负向反馈）、not_applicable 占比是否 ≥50%、prerequisites/success_condition/failure_condition 是否缺失或占位、scope=general 是否缺乏 ≥2 次 helpful 正验证或含绝对化措辞、是否过期仍可用、ready 是否无正验证；输出 verdict（healthy/needs_review）、逐条 flags 与 action（ok/review/revise/retire）、负向反馈后已修订的 responsive_revisions 计数与建议。依据 ReHarness（记忆只增不改会反复误导；需反向修订给经验补适用条件，反事实重放验证、grounded>95%）。只读：不修改经验状态、不自动修订或撤下条目、不替代人工复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
   const taskId=readTask(c,'audit_experience_hygiene');
   const entries=(await pool.query("SELECT e.id,e.source_task_id,e.title,e.scope,e.state,e.revision,e.prerequisites,e.success_condition,e.failure_condition,e.auth_context,e.created_at,e.updated_at,e.expires_at FROM experience_entries e WHERE e.id IN (SELECT id FROM experience_entries WHERE source_task_id=$1 UNION SELECT u.entry_id FROM experience_uses u WHERE u.task_id=$1) ORDER BY e.id",[taskId])).rows;
