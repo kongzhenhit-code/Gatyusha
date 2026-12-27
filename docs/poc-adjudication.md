@@ -107,3 +107,12 @@ npm run typecheck                                         # pass
 - `record_fields_to_verify`：`findings.status`、`findings.verification_status`、`findings.evidence_version`、`findings.severity`、最新 completed `finding_retests.verdict`、`finding_verifications state=verified @ 当前 evidence_version`。
 - 每次输出的 `judge_contract` 均为独立副本（数组不共享引用）。配套工具 `audit_record_claim_consistency`（`docs/record-claim-consistency.md`）对报告文本做同样字段的自动逐字段对照。
 - 验证：`node --import tsx --test tests/judge-record-lookup.test.ts`（1 例）+ `tests/poc-adjudication.test.ts`（7 例）、`tests/record-claim-consistency.test.ts`（9 例）共 17/17 pass；`npm run typecheck` pass。
+
+## 判定契约增补：独立新会话复现规则与授权范围字段（工业实践）
+
+`judge_contract` 新增两个字段（`sees`/`must_not_see`/`decisions`/`dedupe_rule`/`record_*` 不变；每次输出独立副本）：
+
+- `fresh_session_rule`：verified 必须来自**全新会话/全新环境**（不复用产生发现的会话上下文、记忆、凭据状态与已加载页面）按回放步骤复现并可对照 baseline；仅由产生发现的同一会话自述通过或只复述既有报告，判 `invalid` 或 `abstain`。依据：redwitness（发现须在新会话复现才算 verified）、Stanford-Trinity ARTEMIS（提交前自动验证三阶段分诊）、CyberPersistBench（自证通过 ≠ 原生校验）。
+- `authorization_scope_fields`：验证记录须引用的授权范围字段——目标范围（host/URL 与路径）、允许的攻击类别、时间窗（开始/结束）、请求预算（最大请求数/速率）、授权范围签名或不可篡改来源（快照哈希/审批记录）。依据 redwitness 签名不可篡改授权范围（目标/攻击类别/时间窗/请求预算）与 FoFBench（边界要放进环境而非提示）。
+
+- 验证：`node --import tsx --test tests/judge-fresh-session-scope.test.ts`（2 例）+ `tests/judge-record-lookup.test.ts`（1 例）、`tests/poc-adjudication.test.ts`（7 例）共 10/10 pass；`npm run typecheck` pass。

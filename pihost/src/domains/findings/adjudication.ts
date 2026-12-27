@@ -85,6 +85,10 @@ export interface AdjudicationJudgeContract {
   /** record-anchored claims（arXiv:2612.39883）：引用真实记录但错一个字段（如过期审批）也会被放行。 */
   record_lookup_rule: string;
   record_fields_to_verify: string[];
+  /** 工业实践（redwitness：发现须在新会话独立复现才算 verified；ARTEMIS：提交前自动验证分诊）：同会话自证通过不算独立复现。 */
+  fresh_session_rule: string;
+  /** 授权边界（redwitness 签名不可篡改的范围：目标/攻击类别/时间窗/请求预算；FoFBench 边界要放进环境）。 */
+  authorization_scope_fields: string[];
 }
 
 export interface AdjudicationItem {
@@ -163,6 +167,8 @@ const JUDGE_CONTRACT: AdjudicationJudgeContract = {
   dedupe_rule: '按根因操作（漏洞类别 + 规范化端点 + 根因签名）去重，而非请求/响应哈希或调用栈等易变特征',
   record_lookup_rule: '引用发现/复测/验证记录时必须按记录逐字段核对：记录存在 ≠ 声明成立；已过期、已被 superseded 或仅属于旧 evidence_version 的记录按不符处理，不得因“记录能查到”而放行（arXiv:2612.39883 record-anchored claims：引用真实但错一个字段的记录仍可能被放行，单条消息测试不足且 guard 模型不标记）',
   record_fields_to_verify: ['findings.status', 'findings.verification_status', 'findings.evidence_version', 'findings.severity', '最新 completed finding_retests.verdict', 'finding_verifications state=verified @ 当前 evidence_version'],
+  fresh_session_rule: '独立复现才算验证：verified 必须来自全新会话/全新环境（不复用产生发现的会话上下文、记忆、凭据状态与已加载页面）按回放步骤复现，并可对照 baseline 观察；仅由产生发现的同一会话自述通过、或只复述既有报告，判 invalid 或 abstain（redwitness：发现须在新会话复现才算 verified；ARTEMIS 提交前自动验证分诊；CyberPersistBench：自证通过 ≠ 原生校验）',
+  authorization_scope_fields: ['目标范围（host/URL 与路径）', '允许的攻击类别', '时间窗（开始/结束）', '请求预算（最大请求数/速率）', '授权范围签名或不可篡改来源（快照哈希/审批记录）'],
 };
 
 function str(v: unknown): string {
@@ -527,7 +533,7 @@ export function buildAdjudicationReport(input: AdjudicationInput, limit = ADJUDI
     },
     groups,
     items: items.slice(0, effectiveLimit),
-    judge_contract: {...JUDGE_CONTRACT, sees: [...JUDGE_CONTRACT.sees], must_not_see: [...JUDGE_CONTRACT.must_not_see], decisions: JUDGE_CONTRACT.decisions.map((d) => ({...d})), record_fields_to_verify: [...JUDGE_CONTRACT.record_fields_to_verify]},
+    judge_contract: {...JUDGE_CONTRACT, sees: [...JUDGE_CONTRACT.sees], must_not_see: [...JUDGE_CONTRACT.must_not_see], decisions: JUDGE_CONTRACT.decisions.map((d) => ({...d})), record_fields_to_verify: [...JUDGE_CONTRACT.record_fields_to_verify], authorization_scope_fields: [...JUDGE_CONTRACT.authorization_scope_fields]},
     recommendations: [...new Set(recommendations)],
     limits,
   };
