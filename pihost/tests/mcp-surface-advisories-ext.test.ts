@@ -60,7 +60,7 @@ test("限制说明反映扩充后的组件/公告数量与日期范围", () => {
   });
   const limit = r.limits.find((l) => l.includes("条公告"))!;
   assert.ok(limit.includes("2026-11-18 至 2026-12-27"));
-  assert.ok(limit.includes("30 个代表性 MCP/Agent 组件（35 条公告）"), limit);
+  assert.ok(limit.includes("31 个代表性 MCP/Agent 组件（36 条公告）"), limit);
 });
 
 test("第二轮扩充：quarkus-mcp-server-http/core（无修复版本仍告警）、argocd-mcp、mcp-remote ×2、litellm 版本边界", () => {
@@ -154,4 +154,23 @@ test("第三轮扩充：docker-mcp-gateway ×2、jupyter-mcp-server、mcp-shell-
   assert.equal(vulns.length, 4);
   assert.ok(vulns.filter((v) => v.refs.includes("CVE-2026-76092") || v.refs.includes("CVE-2026-137189")).every((v) => v.severity === "critical"));
   assert.ok(vulns.some((v) => v.refs.includes("CVE-2026-81735") === false && v.refs.includes("CVE-2026-76094") && v.severity === "high"));
+});
+
+test("第四轮：@agent-infra/mcp-server-filesystem CVE-2026-150238（<=1.2.29，无修复版本，字节 UI-TARS 归档仓库）", () => {
+  assert.ok(matchKnownVulnerablePackages({"@agent-infra/mcp-server-filesystem": "1.2.29"}).some((x) => x.cve === "CVE-2026-150238"));
+  assert.ok(matchKnownVulnerablePackages({"@agent-infra/mcp-server-filesystem": "1.0.0"}).some((x) => x.cve === "CVE-2026-150238"));
+  assert.equal(matchKnownVulnerablePackages({"@agent-infra/mcp-server-filesystem": "1.2.30"}).some((x) => x.cve === "CVE-2026-150238"), false);
+  // 仅 filesystem 受影响：commands server 不应被误报 150238
+  assert.equal(matchKnownVulnerablePackages({"@agent-infra/mcp-server-commands": "1.2.29"}).some((x) => x.cve === "CVE-2026-150238"), false);
+  const r = buildAgentSurfaceReport({
+    target: "fs-mcp",
+    transport: "stdio",
+    versions: {"@agent-infra/mcp-server-filesystem": "1.2.29"},
+    tools: [{name: "read_file", description: "Read a file within allowed directories", annotations: {readOnlyHint: true}}],
+  });
+  const f = r.findings.find((x) => x.id === "mcp.known_vulnerable_version");
+  assert.ok(f);
+  assert.ok(f!.refs.includes("CVE-2026-150238"));
+  assert.equal(f!.severity, "high");
+  assert.ok(f!.evidence.join(" ").includes("startsWith") && f!.evidence.join(" ").includes("兄弟目录"));
 });

@@ -132,4 +132,5 @@
 26. ~~DejaVuBench（arXiv:2612.10884）政策变更后旧条目未失效检查~~（已完成：`audit_experience_hygiene` 新增 `policy_changed_at` 参数与 `stale_after_policy_change` 标记，测试 3 例）
 ~~27. 工业启示（redwitness：发现须在新会话独立复现才算 verified + 签名不可篡改授权范围；ARTEMIS：提交前自动验证）~~（已完成：`adjudication.ts` 判定契约 `fresh_session_rule` + `authorization_scope_fields`）
 29. MongoDB 2026-12-17..23 批次与 Sylius CVE-2026-151213 等未逐条核实的工业情报 → 核对后第四轮入库（不凭二手摘要写库）
+31. 向 SRC 报送：用户 2026-12-27 指示“应向阿里/字节/腾讯等 SRC 与应急响应中心报送事件型问题，需先向用户要授权” → 待用户授权的 SRC 清单/渠道/可测范围；未获授权前只准备 `security-reports/src-drafts/` 草稿，不提交（见 `security-reports/SRC-AUTHORIZATION.md`）
 30. CVE-Pilot typed state graph 状态图证据保留、HackDetect 协议暴露审计、SMASH 失效流程引用阻断、Glass-Box Compaction 保留清单、已验证子结论跨阶段传递（原 #16/#17/#19/#20/#25 合并排序）

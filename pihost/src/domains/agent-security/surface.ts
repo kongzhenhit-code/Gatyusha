@@ -402,6 +402,13 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     maxInclusive: '1.2.4',
     fix: '修复提交 c2ad42e/PR #1918（默认仅监听 127.0.0.1），但版本号仍停在 1.2.4：不能只按版本号判断，需核对构建是否包含该提交或升级到后续版本，并给 HTTP/SSE 传输加认证与回环绑定。',
   },
+  {
+    pkg: '@agent-infra/mcp-server-filesystem',
+    cve: 'CVE-2026-150238',
+    title: 'allowed-directories 校验用 startsWith 未要求路径分隔符边界，同前缀兄弟目录（如 folder 与 folder_backup）绕过并可由 read_file 读取（CWE-22，CVSS 4.0 5.9）',
+    maxInclusive: '1.2.29',
+    fix: 'CVE 记录与通告未列修复版本且 UI-TARS-desktop 仓库已归档（2026-10-09）：不要把该 server 作为沙箱边界，限制进程可读目录/挂载隔离，排查同前缀兄弟目录，或迁移到维护中的实现。',
+  },
 ];
 
 
