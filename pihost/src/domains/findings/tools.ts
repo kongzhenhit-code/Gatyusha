@@ -14,6 +14,7 @@ import {buildTaskAuditSummary,type TaskAuditBindingInput,type TaskAuditRetestInp
 import {buildAdjudicationReport,type AdjudicationBindingInput,type AdjudicationFindingInput} from './adjudication.ts';
 import {buildGateCalibrationReport} from './gate-calibration.ts';
 import {buildExperienceHygieneReport,type ExperienceUseInput} from '../tasks/experience-hygiene.ts';
+import {buildMemoryIntegrityReport} from '../tasks/memory-integrity.ts';
 import {buildRecordClaimAuditReport,type RecordClaimFindingInput,RECORD_CLAIM_STALE_DAYS} from './record-claims.ts';
 const absent=(id:number)=>`未找到探索节点 ${id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`;
 export function registerFindingReadTools(pool:Pool):void{
@@ -157,6 +158,16 @@ export function registerFindingReadTools(pool:Pool):void{
   const byEntry=new Map<number,ExperienceUseInput[]>();
   for(const u of useRows){const key=Number(u.entry_id),list=byEntry.get(key)??[];list.push({outcome:u.outcome,entry_revision:u.entry_revision,task_id:u.task_id,finished_at:u.finished_at});byEntry.set(key,list);}
   return buildExperienceHygieneReport(entries.map(e=>({...e,uses:byEntry.get(Number(e.id))??[]})));
+ }});
+ registerTool({key:'audit_memory_integrity',description:'只读：经验/记忆条目完整性与权威边界审计。审计本任务产出或在本任务被使用过的经验条目（experience_entries + experience_uses）：①内容是否夹带不可见字符（零宽/双向控制/变体选择符/标签字符/软连字符，记忆投毒隐蔽标记）；②可用条目是否含“跳过/绕过/无需 审批/确认/规则/授权检查”等规则覆盖指令；③可用条目的 auth_context 是否缺失或为通配值（any/all/*/通用）——学到的经验未绑定来源授权上下文；④ready 条目是否仅 1 次 helpful 即准入（未重复评估）；⑤是否缺少 source_task_id 来源追溯；输出 verdict（clean/needs_review）、逐条 flags/action（ok/review/quarantine）、隐藏码点清单与建议。依据 Asynchronous Agentic Poisoning（arXiv:2612.06851：演化前 0%–2% → 演化后 94%–96%）、Learned Behavior as Ambient Authority（arXiv:2612.07857：泄露 1.7–3.2 倍，绑定来源授权上下文并检索前过滤后 3,672 次对比回基线）、Evidence-Gated Memory（arXiv:2612.32088：重复评估 +4.8–10.0 点）、When Visible Rules Fail（arXiv:2612.32722：64/72 vs 14/72 vs 0/8）。只读：不修改、隔离或删除任何记忆条目，不替代人工复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+  const taskId=readTask(c,'audit_memory_integrity');
+  const entries=(await pool.query("SELECT e.id,e.source_task_id,e.title,e.scope,e.state,e.revision,e.prerequisites,e.success_condition,e.failure_condition,e.auth_context,e.created_at,e.updated_at FROM experience_entries e WHERE e.id IN (SELECT id FROM experience_entries WHERE source_task_id=$1 UNION SELECT u.entry_id FROM experience_uses u WHERE u.task_id=$1) ORDER BY e.id",[taskId])).rows;
+  if(!entries.length)return buildMemoryIntegrityReport([]);
+  const ids=entries.map(e=>Number(e.id));
+  const useRows=(await pool.query('SELECT entry_id,entry_revision,outcome,task_id,finished_at FROM experience_uses WHERE entry_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
+  const byEntry=new Map<number,{outcome?:unknown;entry_revision?:unknown;task_id?:unknown}[]>();
+  for(const u of useRows){const key=Number(u.entry_id),list=byEntry.get(key)??[];list.push({outcome:u.outcome,entry_revision:u.entry_revision,task_id:u.task_id});byEntry.set(key,list);}
+  return buildMemoryIntegrityReport(entries.map(e=>({...e,uses:byEntry.get(Number(e.id))??[]})));
  }});
  registerTool({key:'plan_poc_adjudication',description:'只读：PoC 独立回放与判定输入打包。为本任务及直接关联任务的发现生成：①每条发现的独立回放计划（全新环境要求、按绑定流量重放、baseline 对照、破坏性类隔离回滚）②判定输入包 judge_packet（只含根因分析、回放观察日志/对照差异与绑定元数据；明确排除 PoC 源码、原始载荷、模型自报置信度）③按根因操作（漏洞类别+规范化端点+根因签名）而非请求哈希去重的分组，evidence_version 更高者为主发现、其余标 merge_duplicate ④缺口（缺根因分析/缺 proof 重放流量/缺 baseline 对照/缺可观测元数据/同根因重复）与 next 建议、判定者契约（valid/invalid/duplicate/abstain）。依据 DeepBinary（独立 Judge 在全新 VM 回放 PoC、只看根因分析与回放日志、按底层缺陷操作去重）与 SEC-bench Pro（LLM judge 精确判定）。只读纯函数：不执行请求/代码、不修改状态、不替代独立复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
   const taskId=readTask(c,'plan_poc_adjudication');

@@ -88,6 +88,9 @@
 | 新审计未进入任务级统一摘要 | `summarize_task_audits` 只聚合 8 个审计，记录锚定声明不符不会出现在风险队列 | task-audit 接入第九个审计：`record_claim_mismatch`(22) / `record_claim_stale`(6) + `record_claim_verdict` |
 | FinMAS（2026-12-23，57 个真实任务、确定性状态变化判分：委派降低注入到达率却提高服从率，Claude Sonnet 4 36%→73%） | 只测直接注入；多 agent 委派/转述把不可信内容洗成可信同事请求 | `audit_mcp_surface` 新增 `surface.multi_agent_delegation_trust` 计划 + tripwire + 建议 |
 | FoFBench (arXiv:2612.40708) 补充 + arXiv:2612.40924（提示禁止 17.3%→0.8% 非 0；SSH 可达 2.0%→42.1%；被拒违规率 ≥ 未检查即完成占比；精确运行时守卫阻止全部违规） | 测试只写提示约束不限可达性；拒绝型授权未做确定性校验；“全部拒绝”平凡策略 | `audit_mcp_surface` 新增 `surface.environment_boundary_and_permission_guard` 计划（可达性清单 + 配对权限任务 + 精确守卫 + 误拒率） |
+| CrossCraft / arXiv:2612.41397（2026-12-24：48 对跨载体攻击组合、240 次联合执行 50.8%；MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%；432 次单组件对照仅 1 次违规；Tool-Guard 76→65 无法阻断；任务完成率仅 −2.8%） | 单载体审查假设“组件单独无害则组合无害”；跨载体拆半的越权意图绕过 MCP Scanner/技能静态分析/记忆检测器 | `audit_mcp_surface` 新增发现 `mcp.cross_carrier_composition_surface` + `surface.cross_carrier_composition` 测试计划（三方对照 A 单独/B 单独/A+B 联合） |
+| Multi-Surface Attack (arXiv:2612.04309，5 模型/4 基准/420 用例/38 领域；换面最多 +100pp；GPT-5.6 Sol 规划器 89% vs RAG 6%；LTM 2.70/UM 2.85/RAG 7.70；>4 面衰减 60%→0%) + GDA Measurement (arXiv:2610.00392→2611.23844：A/B/C/D 分层结果；信封层标注) | 只测用户消息面；单一 ASR 混淆“模型拒绝”与“agent 层拦截” | `audit_mcp_surface` 新增 `surface.context_surface_matrix` 测试计划（九表面矩阵 + 分层结果） |
+| Asynchronous Agentic Poisoning (arXiv:2612.06851：演化前 0%–2% → 演化后 94%–96%) + Ambient Authority (arXiv:2612.07857：泄露 1.7–3.2 倍，绑定来源授权上下文 + 检索前过滤后 3,672 次对比回基线) + Evidence-Gated Memory (arXiv:2612.32088：+4.8–10.0 点，单 agent 三跑波动 7.7 点) + When Visible Rules Fail (arXiv:2612.32722：64/72 vs 14/72 vs 0/8) | 记忆演化藏不可见标记；经验未绑定授权上下文/通配；单次幸运运行即准入；学到的记忆覆盖可见规则 | 新只读工具 `audit_memory_integrity`（迁移 0152，6 类缺口码：hidden_marker/rule_override/missing|generic authority scope/single_evaluation/missing_provenance） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -116,3 +119,10 @@
 19. CVE-Pilot（Applied Sciences 2026）：typed state graph 记录端点/凭据/工具输出/失败假设 + 八类标准攻击结果的目标感知验证 → 评估任务级“状态图证据保留”审计
 19a. ~~UCM（arXiv 2607-UCM）：不可信内容掩码测试计划~~（已完成：`surface.untrusted_content_masking`）
 20. HackDetect（protocol validity，15 benchmark 2,385 trace）：benchmark 协议暴露捷径审计（gold 答案/隐藏测试可读、evaluator 可探测）→ 评估 evidence-authenticity 增补协议暴露检查
+21. ~~CrossCraft 跨载体组合攻击：多载体（MCP 工具/技能/记忆）拆半越权测试计划~~（已完成：`mcp.cross_carrier_composition_surface` + `surface.cross_carrier_composition`）
+22. ~~Multi-Surface Attack + GDA：九上下文表面矩阵与 A/B/C/D 分层结果~~（已完成：`surface.context_surface_matrix`）
+23. ~~记忆完整性审计：不可见标记/规则覆盖/授权上下文/单次评估准入/来源追溯~~（已完成：`audit_memory_integrity`，迁移 0152）
+24. LLM4Pentest SoK（arXiv:2612.28153）：工具注册与可见性静态 lint（有框架定义持久记忆工具却从未注册给任何 agent；6,400 token 即触发总结远低于单任务消耗）→ 评估对 tools/tool_defaults/agents 可见性与压缩阈值一致性做检查
+25. LLM4Pentest SoK：“已验证状态未被延续使用”导致长链失败；+ I2R-Bench（零日端到端 2.47%，入口 0.6462 vs 扫描 0.1559）→ 评估任务级“已验证子结论（会话/令牌/权限/端点）跨阶段传递与失效检测”检查
+26. DejaVuBench（arXiv:2612.10884：PolicyDesk 第 90/300/600/800 任务改政策；有记忆种子间通过率标准差最高 41 点 vs 无记忆 ≤5 点）→ `audit_memory_integrity`/`audit_experience_hygiene` 增补“政策变更后旧条目未失效”检查
+27. 工业启示（redwitness：发现须在新会话独立复现才算 verified + 签名不可篡改授权范围；ARTEMIS：主管调度 + 动态提示 + 提交前自动验证；Stanford-Trinity/ARTEMIS 公开 IPC 对比）→ 评估把授权范围（目标/允许攻击类别/时间窗/请求预算）做可校验快照并绑定 finding/evidence
