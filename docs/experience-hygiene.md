@@ -73,3 +73,11 @@ cd pihost
 node --import tsx --test tests/experience-hygiene.test.ts   # 6/6 pass
 npm run typecheck                                           # pass
 ```
+
+## 政策/规则变更后的旧条目失效检查（DejaVuBench，2026-12-27）
+
+- 研究依据：DejaVuBench（arXiv:2612.10884）的 PolicyDesk 在第 90/300/600/800 个任务处变更政策——带记忆种子的代理跨种子通过率标准差最高达 41 个点，而无记忆代理不超过 5 个点：旧政策下“成功”的经验在政策变更后仍被检索复用，稳定性反而比不用记忆更差。
+- 实现：`buildExperienceHygieneReport(inputs, now, limit, policyChangedAt)` 新增可选第四参；`audit_experience_hygiene` 工具新增可选参数 `policy_changed_at`（ISO 8601）。
+- 判定：对 `state ∈ {ready, candidate}` 的条目，若 `policy_changed_at` 提供且（`updated_at`/`created_at` 早于变更时点）且不存在 `finished_at >= policy_changed_at` 且修订号与当前 `revision` 一致的 `helpful` 使用记录，则产生 `stale_after_policy_change`（medium，`action=review`）；`summary.stale_after_policy` 计数；建议按新政策复核、更新适用条件并提升 revision 或重新取得 helpful，否则置 `needs_review/stale`。
+- 边界：只比较时间与修订号，不判断条目内容是否真的符合新政策；未提供 `policy_changed_at` 时行为与旧版一致（向后兼容）。
+- 单测：`pihost/tests/experience-policy-change.test.ts`（3 例：未更新/无新验证命中、变更后更新或重新验证不命中、旧修订 helpful 不算重新验证、缺省参数兼容）。

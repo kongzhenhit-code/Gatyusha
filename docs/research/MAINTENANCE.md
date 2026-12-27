@@ -93,6 +93,8 @@
 | Asynchronous Agentic Poisoning (arXiv:2612.06851：演化前 0%–2% → 演化后 94%–96%) + Ambient Authority (arXiv:2612.07857：泄露 1.7–3.2 倍，绑定来源授权上下文 + 检索前过滤后 3,672 次对比回基线) + Evidence-Gated Memory (arXiv:2612.32088：+4.8–10.0 点，单 agent 三跑波动 7.7 点) + When Visible Rules Fail (arXiv:2612.32722：64/72 vs 14/72 vs 0/8) | 记忆演化藏不可见标记；经验未绑定授权上下文/通配；单次幸运运行即准入；学到的记忆覆盖可见规则 | 新只读工具 `audit_memory_integrity`（迁移 0152，6 类缺口码：hidden_marker/rule_override/missing|generic authority scope/single_evaluation/missing_provenance） |
 | redwitness（每次扫描挂签名不可篡改授权范围：目标/攻击类别/时间窗/请求预算；新会话复现才算 verified）+ ARTEMIS（arXiv:2512.09882：提交前自动验证三阶段分诊，A2 有效率 82% vs Codex 57%） | 同会话自证通过即算 verified；验证不引用授权范围；PoC 判定契约未要求独立新会话复现 | `plan_poc_adjudication` 判定契约增 `fresh_session_rule` + `authorization_scope_fields`（每次输出独立副本） |
 | LLM4Pentest SoK（arXiv:2612.28153：工具定义了却从未注册给任何 agent；压缩阈值 6,400 token 远低于单任务消耗） | `tools.agents` 为空或拼错角色即对所有 agent 不可见；`tools` 与 `tool_defaults` 漂移会被 `reset()` 静默改写；`agents` 精确匹配 | 新只读工具 `audit_tool_registry`（`tools/registry-audit.ts`，迁移 0153）：10 种缺口码 + agents/schema/description 漂移 + 孤儿默认行 |
+| DejaVuBench（arXiv:2612.10884：政策变更处有记忆代理跨种子通过率标准差最高 41 点 vs 无记忆 ≤5 点） | 旧政策下“验证通过”的经验在政策变更后仍可被检索复用，稳定性反而不如无记忆 | `audit_experience_hygiene` 新增可选 `policy_changed_at`：未在变更后更新/重新取得修订号匹配的 helpful 验证的可用条目标 `stale_after_policy_change`（medium，action=review），summary 增 `stale_after_policy` |
+| 2026-07..12 工业漏洞情报第三轮（Docker MCP Gateway CVE-2026-76092/76094、Jupyter MCP Server CVE-2026-137189、mcp-shell-server CVE-2026-85735、FrontMCP CVE-2026-67532、CircleCI CVE-2026-95856/95855、AWS HealthOmics MCP CVE-2026-142134、Sylius Admin MCP 插件 CVE-2026-151212、Future AGI CVE-2026-160107、UI-TARS mcp-http-server CVE-2026-81735） | 已知漏洞库止于 23 条/21 组件，多个 2026-12 及更早的高危 MCP/Agent 组件未覆盖；带 scope 包名（`@frontmcp/auth`）在去 scope 归一化下无法与普通包区分 | `KNOWN_VULNERABLE_PACKAGES` 扩至 35 条/30 组件 + `pkgMatchesKnown` 支持完整 scoped 包名 + critical 映射（76092/137189/81735） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -126,6 +128,8 @@
 23. ~~记忆完整性审计：不可见标记/规则覆盖/授权上下文/单次评估准入/来源追溯~~（已完成：`audit_memory_integrity`，迁移 0152）
 24. ~~LLM4Pentest SoK（arXiv:2612.28153）：工具注册与可见性静态 lint~~（已完成：`audit_tool_registry`，`tools/registry-audit.ts` + 迁移 0153，10 种缺口码；压缩阈值一致性仍待做）
 25. LLM4Pentest SoK：“已验证状态未被延续使用”导致长链失败；+ I2R-Bench（零日端到端 2.47%，入口 0.6462 vs 扫描 0.1559）→ 评估任务级“已验证子结论（会话/令牌/权限/端点）跨阶段传递与失效检测”检查
-28. 工业漏洞情报（2026-12-26 检索）：ByteDance UI-TARS-desktop CVE-2026-81735（CVSS 10.0，`@agent-infra/mcp-http-server` 默认绑定 `::` 且认证可选）、Future AGI CVE-2026-160107（MCP OAuth 回调反射 XSS，<1.64.0）、ContextForge 11 CVE（1.1.4）、mcp-python-interpreter CVE-2026-155815、IoTDB MCP CVE-2026-154815、CircleCI MCP CVE-2026-95855/56/58 → 核对版本区间后第三轮扩充 `KNOWN_VULNERABLE_PACKAGES`
-26. DejaVuBench（arXiv:2612.10884：PolicyDesk 第 90/300/600/800 任务改政策；有记忆种子间通过率标准差最高 41 点 vs 无记忆 ≤5 点）→ `audit_memory_integrity`/`audit_experience_hygiene` 增补“政策变更后旧条目未失效”检查
+28. ~~工业漏洞情报第三轮扩充 `KNOWN_VULNERABLE_PACKAGES`~~（已完成：30 组件 / 35 条公告；新增 docker-mcp-gateway ×2、jupyter-mcp-server、mcp-shell-server、frontmcp ×2、CircleCI 95856/95855、aws-healthomics-mcp-server、sylius admin 插件、future-agi、@agent-infra/mcp-http-server；`pkgMatchesKnown` 支持带 scope 完整包名）
+26. ~~DejaVuBench（arXiv:2612.10884）政策变更后旧条目未失效检查~~（已完成：`audit_experience_hygiene` 新增 `policy_changed_at` 参数与 `stale_after_policy_change` 标记，测试 3 例）
 ~~27. 工业启示（redwitness：发现须在新会话独立复现才算 verified + 签名不可篡改授权范围；ARTEMIS：提交前自动验证）~~（已完成：`adjudication.ts` 判定契约 `fresh_session_rule` + `authorization_scope_fields`）
+29. MongoDB 2026-12-17..23 批次与 Sylius CVE-2026-151213 等未逐条核实的工业情报 → 核对后第四轮入库（不凭二手摘要写库）
+30. CVE-Pilot typed state graph 状态图证据保留、HackDetect 协议暴露审计、SMASH 失效流程引用阻断、Glass-Box Compaction 保留清单、已验证子结论跨阶段传递（原 #16/#17/#19/#20/#25 合并排序）
