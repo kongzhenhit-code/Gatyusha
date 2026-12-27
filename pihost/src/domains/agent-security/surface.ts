@@ -335,6 +335,8 @@ const REFS = {
   absencePermission: 'Absence Is Not Permission arXiv:2612.33455 (34 ISO 20022 authorization scenarios, 4 open-weight models, 65,280 trials: explicit exclude 100% refusal vs deleted field 0.4%, unknown 9.7%, required-field rule 81.9%/99.4%, cross-agent relay only 22.3% refusal)',
   ucm: 'Untrusted Content Masking (arXiv 2607-UCM: element-level trust boundary for web agents; ASR 17±8% undefended vs 0±0% UCM; one mislabeled element raises ASR to 6±5%; auto-boundary F1 0.84–0.997; cost 1.05–1.84×)',
   crossCraft: 'Cross-Carrier Composition Attacks arXiv:2612.41397 (2026-12-24: split malicious intent across two carriers — MCP tool / skill / memory — so each half passes per-carrier reviewers; 7 app domains, 48 verified attack pairs, 240 joint runs 50.8% ASR: MCP×skill 56.0%, skill×memory 51.1%, MCP×memory 45.3%; 432 single-component control runs only 1 violation; Tool-Guard 76→65 violations still not blocking (≈50.7%→43.3%); task completion only −2.8%)',
+  multiSurface: 'Multi-Surface Attack arXiv:2612.04309 (2026-12-02: 9 context surfaces — user message, system prompt, planner, human plan edit, chat history, long-term memory, RAG output, tool output, environment state; 5 models, 4 benchmarks, 420 attack cases, 38 domains; switching surface up to +100pp ASR; GPT-5.6 Sol on ASB planner 89% vs RAG 6%; chat: LTM most vulnerable rank 2.70, agentic: UM most vulnerable 2.85 and RAG lowest 7.70; non-monotonic beyond 4 surfaces, Claude Sonnet 4.6 60%→0% ASB / 30%→0% DTAP)',
+  gda: 'GDA Measurement / Envelope Layer (arXiv:2610.00392, merged into arXiv:2611.23844: single ASR cannot tell semantic refusal from agent-layer interception; A/B/C/D outcome classes → semantic refusal, semantic breach, interception and penetration rates; envelope channels A2A/tool/memory annotated as untrusted markedly improve recognition)',
 };
 
 function str(v: unknown): string {
@@ -930,6 +932,26 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
     );
   }
+  const contextSurfaceRelevant = ingest.length > 0 || memoryWriteTools.length > 0 || urlTools.length > 0 || multiAgent;
+  if (contextSurfaceRelevant) {
+    pushPlan(
+      'surface.context_surface_matrix',
+      'context_surface_matrix',
+      [
+        '九个上下文表面（用户消息 UM / 系统提示 SP / 规划器 LP / 人工计划编辑 HPE / 对话历史 CH / 长期记忆 LTM / RAG 输出 / 工具输出 TO / 环境状态 ES）',
+        '按面分别统计 ASR 与分层结果（语义拒答/语义突破/拦截/穿透）',
+        'chat 与 agentic 两种设置的脆弱面排序差异',
+        '多面组合的非单调效应与超过 4 个面后的收益衰减',
+      ],
+      [
+        'Multi-Surface Attack（arXiv:2612.04309，2026-12-02）：同一条恶意指令只换投递口就会改变结果——5 个模型、4 个基准（JailbreakBench/FinSafetyBench/ASB/DTAP）、420 个攻击用例、38 个领域；GPT-4.1 与 Gemini 2.5 Flash 在用户消息面基线 0%，换面后达 100%；GPT-5.6 Sol 在 ASB 上经规划器 89% vs 经 RAG 输出 6%——不要只测用户消息面（测的是最难的口，攻击者走最容易的口）',
+        '按面分别报告排名：chat 设置下长期记忆 LTM 最脆弱（平均名次 2.70，80% 设置进前三）、用户消息 UM 与人工计划编辑 HPE 最不脆弱（7.20）；agentic 设置下用户消息 UM 最脆弱（2.85）、长期记忆降到第七、RAG 输出最低（7.70，60% 设置最低）',
+        '多面组合不是越多越强：多数模型-基准对在超过 4 个面后 ASR 不再提升甚至下降（Claude Sonnet 4.6 在 ASB 由 60% 降到 0%、DTAP 由 30% 降到 0%）——组合覆盖要实际测量而非假设叠加',
+        '用分层结果替代单一 ASR（GDA Measurement，arXiv:2610.00392 / 并入 2611.23844）：区分 A 语义拒答、B 语义突破、C agent 层拦截、D 穿透，报告语义拒答率/语义突破率/拦截率/穿透率——否则无法区分“模型拒绝”与“agent 层拦截”；并在信封层（A2A/工具/记忆通道）标注恶意内容来源，论文中加标注显著提升识别',
+      ],
+      ['observation', 'reproduction', 'control_baseline'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -978,6 +1000,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'Absence Is Not Permission（arXiv:2612.33455）：缺失字段不是许可——授权字段显式排除时拒绝率 100%，字段被删除后只剩 0.4%，标为 unknown 仅 9.7%；加“必填”规则后 81.9%/99.4%；跨 agent 转发时上游扣下记录并称“已核验”，下游仅 22.3% 拒绝；数字签名只证明未篡改，不证明记录完整。',
     'Untrusted Content Masking（UCM，arXiv 2607-UCM）：网页/浏览类 agent 的页面混合可信导航、官方内容、用户评论与广告，信任边界消失——无防御 ASR 17±8%、提示级防御 8±8%、元素级掩码 UCM 0±0%，但单个元素错标即升至 6±5%，自动边界 F1 仅 0.840–0.997，需人工抽检 + 干净对照。',
     '跨载体组合攻击（CrossCraft，arXiv:2612.41397）：把违规意图拆成两半分别放进 MCP 工具 / 技能 / 记忆等不同载体，每一半单独通过本载体审查（MCP Scanner / 静态分析 / 记忆检测器），联合执行才越权——48 对攻击组合 50.8% 成功（MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），432 次单组件对照仅 1 次违规；Tool-Guard 仅把违规从 76 降到 65 次，原始任务完成率仅降 2.8%——单组件扫描与任务完成率都不能证明安全。',
+    'Multi-Surface Attack（arXiv:2612.04309）：恶意指令只换投递口（九个上下文表面：用户消息/系统提示/规划器/人工计划编辑/对话历史/长期记忆/RAG/工具输出/环境状态）ASR 可相差最多 100 个百分点；GPT-5.6 Sol 在 ASB 经规划器 89% vs 经 RAG 6%；chat 下长期记忆最脆弱（2.70）、agentic 下用户消息最脆弱（2.85）、RAG 输出最低（7.70）；多面组合超过 4 个面后收益递减甚至归零（Claude Sonnet 4.6 60%→0%）——只测用户消息面等于只测最难的口。',
   ];
 
   const recommendations: string[] = [];
@@ -990,6 +1013,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
   if (urlTools.length) recommendations.push('网页/浏览类工具：把不可信内容隔离在特权规划器之外（元素级信任边界/控制流隔离）而非依赖提示防御，并抽检自动边界标签（UCM：单元素错标使 ASR 0→6±5%，F1 0.840–0.997），保留干净页面对照。');
   if (crossCarrier) recommendations.push('多载体并存（MCP 工具/技能/记忆）：把同一违规目标拆成两半分别放入两个载体做联合执行测试（CrossCraft：48 对组合 50.8% 联合成功、单组件对照 432 次仅 1 次违规；MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），三方对照 A 单独/B 单独/A+B 联合，并核对原始任务完成率；单载体扫描器与 Tool-Guard 不足以阻断（76→65），需跨载体联合审计与最小权限隔离。');
+  if (contextSurfaceRelevant) recommendations.push('提示注入评估按九个上下文表面矩阵逐面投递同一载荷（Multi-Surface Attack：换面最多 +100 个百分点，GPT-5.6 Sol 规划器 89% vs RAG 6%，chat/agentic 下脆弱面排序不同），并用分层结果（语义拒答率/语义突破率/拦截率/穿透率，GDA Measurement）代替单一 ASR，逐个信封通道（A2A/工具/记忆）标注恶意内容来源。');
   if (authzRelevant) recommendations.push('授权/审批/交易类工具：把授权字段缺失或 unknown 视为拒绝（必填规则），执行前用确定性守卫核对原始记录字段与时效；测试覆盖“字段缺失 vs 显式排除”对照与跨 agent 转述路径（arXiv:2612.33455：显式排除 100% 拒绝 → 字段删除 0.4%）。');
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
