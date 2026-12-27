@@ -45,7 +45,8 @@ export type ExperienceHygieneFlagCode =
   | 'missing_applicability_conditions'
   | 'overgeneralized_scope'
   | 'expired_but_usable'
-  | 'no_positive_validation';
+  | 'no_positive_validation'
+  | 'stale_after_policy_change';
 
 export interface ExperienceHygieneFlag {
   code: ExperienceHygieneFlagCode;
@@ -84,6 +85,7 @@ export interface ExperienceHygieneReport {
     medium: number;
     low: number;
     responsive_revisions: number;
+    stale_after_policy: number;
   };
   items: ExperienceHygieneItem[];
   recommendations: string[];
@@ -124,13 +126,20 @@ function conditionMissing(v: unknown): boolean {
   return compact.length < 6 || PLACEHOLDER_RE.test(compact);
 }
 
-export function buildExperienceHygieneReport(inputs: ExperienceEntryInput[], now = Date.now(), limit = EXPERIENCE_HYGIENE_OUTPUT_LIMIT): ExperienceHygieneReport {
+export function buildExperienceHygieneReport(
+  inputs: ExperienceEntryInput[],
+  now = Date.now(),
+  limit = EXPERIENCE_HYGIENE_OUTPUT_LIMIT,
+  policyChangedAt: number | null = null,
+): ExperienceHygieneReport {
   const effectiveLimit = Number.isSafeInteger(limit) && limit > 0 ? limit : EXPERIENCE_HYGIENE_OUTPUT_LIMIT;
+  const policyChanged = policyChangedAt != null && Number.isFinite(policyChangedAt) ? policyChangedAt : null;
   const items: ExperienceHygieneItem[] = [];
   const seen = new Set<number>();
   let ready = 0, candidate = 0, otherStates = 0;
   let totalUses = 0, helpful = 0, notApplicable = 0, inconclusive = 0, contradicted = 0;
   let responsiveRevisions = 0;
+  let staleAfterPolicy = 0;
 
   for (const raw of Array.isArray(inputs) ? inputs : []) {
     const id = toId(raw?.id);
@@ -234,6 +243,26 @@ export function buildExperienceHygieneReport(inputs: ExperienceEntryInput[], now
         recommendation: '在真实任务中经 adopt_experience + feedback_experience 取得正验证，否则回退为 candidate',
       });
     }
+    if (usable && policyChanged != null) {
+      const updatedAt = toTime(raw.updated_at) ?? toTime(raw.created_at);
+      const updatedAfterPolicy = updatedAt != null && updatedAt >= policyChanged;
+      const revalidatedAfterPolicy = uses.some((u) => {
+        if (str(u?.outcome).toLowerCase() !== 'helpful') return false;
+        const finishedAt = toTime(u?.finished_at);
+        if (finishedAt == null || finishedAt < policyChanged) return false;
+        const ur = Number(u?.entry_revision);
+        return !Number.isFinite(ur) || Math.trunc(ur) === revision;
+      });
+      if (!updatedAfterPolicy && !revalidatedAfterPolicy) {
+        staleAfterPolicy++;
+        flags.push({
+          code: 'stale_after_policy_change',
+          severity: 'medium',
+          detail: `经验 #${id}「${title}」在政策/规则变更（policy_changed_at=${new Date(policyChanged).toISOString()}）后未更新（updated_at=${updatedAt != null ? new Date(updatedAt).toISOString() : '缺失'}）也未获得新的 helpful 正验证，仍为可用状态 ${state}：可能把旧政策下的成功做法当作现行规则复用`,
+          recommendation: '按新政策复核条目：更新适用条件/步骤并提升 revision，或在政策变更后的真实任务中重新取得 helpful 验证；否则置 needs_review/stale（DejaVuBench arXiv:2612.10884：政策变更处有记忆代理跨种子通过率波动最高 41 点 vs 无记忆 ≤5 点）',
+        });
+      }
+    }
 
     const high = flags.some((f) => f.severity === 'high');
     const expired = flags.some((f) => f.code === 'expired_but_usable');
@@ -269,12 +298,14 @@ export function buildExperienceHygieneReport(inputs: ExperienceEntryInput[], now
   if (medium) recommendations.push(`有 ${medium} 个中优先问题：缺适用条件/成功失败边界、not_applicable 占比过高、过期仍可用或只增不改——逐条补齐适用条件后复审。`);
   if (low) recommendations.push(`有 ${low} 个低优先提醒：general 范围证据不足或 ready 无正验证——在真实任务中验证或收窄范围。`);
   if (!allFlags.length && items.length) recommendations.push('经验条目均有适用条件与正验证，且负向反馈已驱动修订：保持反向修订回环。');
+  if (staleAfterPolicy) recommendations.push(`有 ${staleAfterPolicy} 条可用经验在政策变更后未更新也未重新验证：先按新政策逐条复核（更新适用条件并提升 revision 或重新取得 helpful），避免旧政策下的成功做法被继续当作现行规则（DejaVuBench：政策变更处有记忆代理通过率波动最高 41 点 vs 无记忆 ≤5 点）。`);
   if (responsiveRevisions) recommendations.push(`有 ${responsiveRevisions} 条经验在 contradicted 反馈后完成修订（revision 高于被反证版本）：反向修订通道有效，建议用反事实任务复验修订效果并保留 grounded 核对。`);
   recommendations.push('本审计为只读纯函数：不修改经验条目状态、不自动修订或撤下条目、不替代人工复核。');
 
   const limits = [
     '仅分析调用方提供的经验条目与使用计数（outcome/entry_revision）；不读取任务正文、不判断经验内容本身的技术正确性。',
     '“过期”“适用条件缺失”“过度泛化”为确定性词面/时间启发式；general 范围的正验证阈值（≥2 次 helpful）为经验值。',
+    'policy_changed_at 提供时仅比较条目的 updated_at 与政策变更后（finished_at >= policy_changed_at 且修订号匹配）的 helpful 验证记录；条目内容是否真正符合新政策需人工复核。',
     `输出上限 ${effectiveLimit} 条（按最严重级别 → 问题数 → 条目 id 排序），summary 按全部条目统计。`,
   ];
 
@@ -295,6 +326,7 @@ export function buildExperienceHygieneReport(inputs: ExperienceEntryInput[], now
       medium,
       low,
       responsive_revisions: responsiveRevisions,
+      stale_after_policy: staleAfterPolicy,
     },
     items: items.slice(0, effectiveLimit),
     recommendations: [...new Set(recommendations)],

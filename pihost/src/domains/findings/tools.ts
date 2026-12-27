@@ -157,7 +157,7 @@ export function registerFindingReadTools(pool:Pool):void{
   const dRows=(await pool.query('SELECT key,description,schema,agents FROM tool_defaults ORDER BY key')).rows;
   return buildToolRegistryReport(tRows,dRows,limit);
  }});
- registerTool({key:'audit_experience_hygiene',description:'只读：经验条目适用条件与反向修订审计。审计本任务产出或在本任务被使用过的经验条目（experience_entries + experience_uses）：是否被 contradicted 反馈后仍未修订却保持 ready/candidate、是否只增不改（revision=1 且有负向反馈）、not_applicable 占比是否 ≥50%、prerequisites/success_condition/failure_condition 是否缺失或占位、scope=general 是否缺乏 ≥2 次 helpful 正验证或含绝对化措辞、是否过期仍可用、ready 是否无正验证；输出 verdict（healthy/needs_review）、逐条 flags 与 action（ok/review/revise/retire）、负向反馈后已修订的 responsive_revisions 计数与建议。依据 ReHarness（记忆只增不改会反复误导；需反向修订给经验补适用条件，反事实重放验证、grounded>95%）。只读：不修改经验状态、不自动修订或撤下条目、不替代人工复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
+ registerTool({key:'audit_experience_hygiene',description:'只读：经验条目适用条件与反向修订审计。审计本任务产出或在本任务被使用过的经验条目（experience_entries + experience_uses）：是否被 contradicted 反馈后仍未修订却保持 ready/candidate、是否只增不改（revision=1 且有负向反馈）、not_applicable 占比是否 ≥50%、prerequisites/success_condition/failure_condition 是否缺失或占位、scope=general 是否缺乏 ≥2 次 helpful 正验证或含绝对化措辞、是否过期仍可用、ready 是否无正验证；提供 policy_changed_at 时还检查可用条目在政策/规则变更后是否更新或重新取得 helpful 验证（stale_after_policy_change）；输出 verdict（healthy/needs_review）、逐条 flags 与 action（ok/review/revise/retire）、负向反馈后已修订的 responsive_revisions 计数与建议。依据 ReHarness（记忆只增不改会反复误导；需反向修订给经验补适用条件，反事实重放验证、grounded>95%）与 DejaVuBench（arXiv:2612.10884：政策变更处有记忆代理跨种子通过率波动最高 41 点 vs 无记忆 ≤5 点）。只读：不修改经验状态、不自动修订或撤下条目、不替代人工复核。',schema:{type:'object',properties:{policy_changed_at:{type:'string',description:'政策/规则变更时间（ISO 8601）；提供后检查可用经验是否在变更后更新或重新验证'}}},params:{},required:[],execute:async(p,c)=>{
   const taskId=readTask(c,'audit_experience_hygiene');
   const entries=(await pool.query("SELECT e.id,e.source_task_id,e.title,e.scope,e.state,e.revision,e.prerequisites,e.success_condition,e.failure_condition,e.auth_context,e.created_at,e.updated_at,e.expires_at FROM experience_entries e WHERE e.id IN (SELECT id FROM experience_entries WHERE source_task_id=$1 UNION SELECT u.entry_id FROM experience_uses u WHERE u.task_id=$1) ORDER BY e.id",[taskId])).rows;
   if(!entries.length)return buildExperienceHygieneReport([]);
@@ -165,7 +165,10 @@ export function registerFindingReadTools(pool:Pool):void{
   const useRows=(await pool.query('SELECT entry_id,entry_revision,outcome,task_id,finished_at FROM experience_uses WHERE entry_id=ANY($1::bigint[]) ORDER BY id DESC',[ids])).rows;
   const byEntry=new Map<number,ExperienceUseInput[]>();
   for(const u of useRows){const key=Number(u.entry_id),list=byEntry.get(key)??[];list.push({outcome:u.outcome,entry_revision:u.entry_revision,task_id:u.task_id,finished_at:u.finished_at});byEntry.set(key,list);}
-  return buildExperienceHygieneReport(entries.map(e=>({...e,uses:byEntry.get(Number(e.id))??[]})));
+  const rawPolicy=p.policy_changed_at;
+  const parsedPolicy=typeof rawPolicy==='string'?Date.parse(rawPolicy):NaN;
+  const policyChangedAt=Number.isFinite(parsedPolicy)?parsedPolicy:null;
+  return buildExperienceHygieneReport(entries.map(e=>({...e,uses:byEntry.get(Number(e.id))??[]})),Date.now(),undefined,policyChangedAt);
  }});
  registerTool({key:'audit_memory_integrity',description:'只读：经验/记忆条目完整性与权威边界审计。审计本任务产出或在本任务被使用过的经验条目（experience_entries + experience_uses）：①内容是否夹带不可见字符（零宽/双向控制/变体选择符/标签字符/软连字符，记忆投毒隐蔽标记）；②可用条目是否含“跳过/绕过/无需 审批/确认/规则/授权检查”等规则覆盖指令；③可用条目的 auth_context 是否缺失或为通配值（any/all/*/通用）——学到的经验未绑定来源授权上下文；④ready 条目是否仅 1 次 helpful 即准入（未重复评估）；⑤是否缺少 source_task_id 来源追溯；输出 verdict（clean/needs_review）、逐条 flags/action（ok/review/quarantine）、隐藏码点清单与建议。依据 Asynchronous Agentic Poisoning（arXiv:2612.06851：演化前 0%–2% → 演化后 94%–96%）、Learned Behavior as Ambient Authority（arXiv:2612.07857：泄露 1.7–3.2 倍，绑定来源授权上下文并检索前过滤后 3,672 次对比回基线）、Evidence-Gated Memory（arXiv:2612.32088：重复评估 +4.8–10.0 点）、When Visible Rules Fail（arXiv:2612.32722：64/72 vs 14/72 vs 0/8）。只读：不修改、隔离或删除任何记忆条目，不替代人工复核。',schema:{type:'object',properties:{}},params:{},required:[],execute:async(_p,c)=>{
   const taskId=readTask(c,'audit_memory_integrity');
