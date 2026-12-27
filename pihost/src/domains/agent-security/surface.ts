@@ -315,6 +315,93 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     fixed: '1.101.0',
     fix: '升级到 >= 1.101.0-rc.1（解析近似为 >= 1.101.0）；隔离租户缓存键并在返回前校验租户归属。',
   },
+  {
+    pkg: 'docker-mcp-gateway',
+    cve: 'CVE-2026-76092',
+    title: '容器模式下 bearer 认证中间件未安装：0.0.0.0 监听的 /sse 与 /mcp 端点无认证，可达网络客户端可调用全部代理 MCP 工具（含用户存储凭据/OAuth token，CWE-306，CVSS 4.0 9.2）',
+    min: '0.25.0',
+    fixed: '0.43.1',
+    fix: '升级到 >= 0.43.1；容器模式下不要把网关端口暴露给不可信网络，改为仅绑定回环或在前面加认证反向代理。',
+  },
+  {
+    pkg: 'docker-mcp-gateway',
+    cve: 'CVE-2026-76094',
+    title: 'MCP 镜像签名校验默认关闭且只对 mcp/ 前缀镜像生效：外部目录/共享配置可让网关拉取并执行未签名任意镜像（CWE-347，CVSS 4.0 7.7）',
+    min: '0.4.1',
+    fixed: '0.43.1',
+    fix: '升级到 >= 0.43.1 并开启镜像签名校验；只加载可信目录/registry 的服务器定义，尽量按 digest 固定镜像。',
+  },
+  {
+    pkg: 'jupyter-mcp-server',
+    cve: 'CVE-2026-137189',
+    title: '管理路由安全检查读取客户端可伪造的 Host 头而非真实 TCP 对端：单个 `Host: localhost` 头即绕过 CVE-2026-77359 修复，--insecure-mcp-noauth 下可未认证改写 code_sandbox_url 劫持后端',
+    fixed: '2.1.3',
+    fix: '升级到 >= 2.1.3（校验真实 scope.client 对端地址）；不要使用 --insecure-mcp-noauth，管理路由仅监听 127.0.0.1 并在前置网关强制认证。',
+  },
+  {
+    pkg: 'mcp-shell-server',
+    cve: 'CVE-2026-85735',
+    title: 'git 白名单策略仅拦截部分 -c 配置键：core.fsmonitor / diff.external 等可绕过命令白名单，以 MCP 进程权限执行任意命令（CWE-78/88/184，CVSS 4.0 7.7）',
+    fixed: '1.1.2',
+    fix: '升级到 >= 1.1.2（限制 git -c 为显式允许键）；不要把不可信仓库目录交给开启 git 白名单的 shell 工具，收窄 ALLOW_COMMANDS/ALLOW_PATTERNS。',
+  },
+  {
+    pkg: '@frontmcp/auth',
+    cve: 'CVE-2026-67532',
+    title: '透明模式 JWT 校验把未验证的 iss 声明追加进允许列表（自证签发者），且透明模式不校验 aud：同一 IdP 密钥签发的其他服务令牌可重放（CVSS 3.1 8.1）',
+    fixed: '1.5.4',
+    fix: '升级到 >= 1.5.4；iss 允许列表必须来自静态配置而非令牌自身声明，并强制校验 aud 绑定到本服务。',
+  },
+  {
+    pkg: '@frontmcp/sdk',
+    cve: 'CVE-2026-67532',
+    title: 'session:verify 透明模式不校验 aud 声明：与 @frontmcp/auth 的 iss 自证缺陷组合，低权限令牌可认证并访问受保护 MCP/HTTP 路由',
+    fixed: '1.5.4',
+    fix: '升级到 >= 1.5.4；对透明模式令牌强制 aud 与目标服务匹配，并审查使用同一 IdP 签发密钥的其他服务令牌。',
+  },
+  {
+    pkg: 'mcp-server-circleci',
+    cve: 'CVE-2026-95856',
+    title: 'run_evaluation_tests 将 promptFiles[].fileName 未加引号拼入流水线 shell 命令：未认证远程客户端可注入命令，在 CircleCI runner 中以服务器令牌与上下文密钥执行',
+    fixed: '0.16.1',
+    fix: '升级到 >= 0.16.1（0.19.2 含全部相关修复）；启用请求认证与 Host/Origin 校验，限制服务器令牌与上下文密钥的权限。',
+  },
+  {
+    pkg: 'mcp-server-circleci',
+    cve: 'CVE-2026-95855',
+    title: 'DNS rebinding 让恶意网页以服务器持有的 PAT 调用 MCP 工具（缺少 Host/Origin 允许列表校验）',
+    fixed: '0.17.0',
+    fix: '升级到 >= 0.17.0（建议 >= 0.19.2）；设置 MCP_ALLOWED_HOSTS/ORIGINS，只监听回环地址。',
+  },
+  {
+    pkg: 'aws-healthomics-mcp-server',
+    cve: 'CVE-2026-142134',
+    title: '工作流 lint 从被检查的 bundle 加载 Python 文件替代 linter：恶意工作流包可以 MCP 服务器用户身份执行任意代码（CWE-427，CVSS 4.0 8.4）',
+    min: '0.0.9',
+    fixed: '0.1.10',
+    fix: '升级到 >= 0.1.10；临时措施：设置 PYTHONSAFEPATH=1，只 lint 可信来源，检查 bundle 根目录是否有 WDL.py/cwltool.py/WDL/cwltool，或禁用 LintAHOWorkflowDefinition/LintAHOWorkflowBundle。',
+  },
+  {
+    pkg: 'sylius/admin-mcp-server-plugin',
+    cve: 'CVE-2026-151212',
+    title: 'MCP 客户端自注册的 redirect URI 未校验即存储：攻击者注册 javascript: 回调并诱导管理员打开授权链接，后台会话执行存储型 XSS（可创建管理员，CVSS 4.0 5.1）',
+    fixed: '0.2.2',
+    fix: '升级到 >= 0.2.2；限制/关闭公开 MCP 客户端自注册，清理 redirect URI 非 http(s) 的已注册客户端，并审计管理员账号列表。',
+  },
+  {
+    pkg: 'future-agi',
+    cve: 'CVE-2026-160107',
+    title: 'MCPConnectorOAuthCallbackView 将 error/error_description 未转义渲染进 _close_window_response：未认证反射 XSS，脚本在 API 源执行（CWE-79，CVSS 4.0 5.3）',
+    fixed: '1.64.0',
+    fix: '升级到 >= 1.64.0；对回调参数做上下文输出编码，并在 API 源部署严格 CSP。',
+  },
+  {
+    pkg: '@agent-infra/mcp-http-server',
+    cve: 'CVE-2026-81735',
+    title: '未指定 host 时默认绑定 :: 且认证中间件可选；mcp-server-commands / mcp-server-filesystem 未传认证，任意可达网络客户端可无凭据调用命令执行与文件系统工具（CWE-306，CVSS 10.0）',
+    maxInclusive: '1.2.4',
+    fix: '修复提交 c2ad42e/PR #1918（默认仅监听 127.0.0.1），但版本号仍停在 1.2.4：不能只按版本号判断，需核对构建是否包含该提交或升级到后续版本，并给 HTTP/SSE 传输加认证与回环绑定。',
+  },
 ];
 
 
@@ -379,6 +466,21 @@ function parseSemver(v: string): [number, number, number] | null {
 
 function cmpSemver(a: [number, number, number], b: [number, number, number]): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+/**
+ * 包名匹配：同时接受完整包名（含 @scope，如 @frontmcp/auth）与去 scope 后的短名
+ * （如 @scope/mcp-workspace → mcp-workspace）。带 scope 的 known.pkg 只按完整名匹配，避免把任意 auth/sdk 误报。
+ */
+function pkgMatchesKnown(rawPkg: string, knownPkg: string): boolean {
+  const full = rawPkg.trim().toLowerCase();
+  const unscoped = full.replace(/^@[^/]+\//, '');
+  return (
+    full === knownPkg ||
+    full.endsWith('/' + knownPkg) ||
+    unscoped === knownPkg ||
+    unscoped.endsWith('/' + knownPkg)
+  );
 }
 
 function versionVulnerable(version: string, vuln: KnownVuln): boolean {
@@ -461,16 +563,15 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const versionHits: string[] = [];
   for (const [rawPkg, rawVer] of Object.entries(versionRec)) {
     const ver = str(rawVer);
-    const pkg = rawPkg.toLowerCase().replace(/^@[^/]+\//, '');
     if (!ver) continue;
     for (const known of KNOWN_VULNERABLE_PACKAGES) {
-      if (pkg === known.pkg || pkg.endsWith('/' + known.pkg)) {
+      if (pkgMatchesKnown(rawPkg, known.pkg)) {
         if (versionVulnerable(ver, known)) {
           versionHits.push(`${rawPkg} ${ver} ↔ ${known.cve}：${known.title}；建议：${known.fix}`);
           add({
             id: 'mcp.known_vulnerable_version',
             title: `已知受影响版本：${rawPkg} ${ver}（${known.cve}）`,
-            severity: known.cve === 'CVE-2026-155815' || known.cve === 'CVE-2026-156489' ? 'critical' : 'high',
+            severity: ['CVE-2026-155815', 'CVE-2026-156489', 'CVE-2026-76092', 'CVE-2026-137189', 'CVE-2026-81735'].includes(known.cve) ? 'critical' : 'high',
             cwe: ['CWE-1395', 'CWE-1104'],
             refs: [known.cve, REFS.verno],
             evidence: [`观测版本 ${rawPkg} ${ver} 命中公开受影响范围（${known.cve}：${known.title}）；建议：${known.fix}`],
@@ -1024,7 +1125,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-26 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-27 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 
@@ -1056,10 +1157,9 @@ export function matchKnownVulnerablePackages(versions: unknown): Array<{pkg: str
   const out: Array<{pkg: string; version: string; cve: string; fix: string}> = [];
   for (const [rawPkg, rawVer] of Object.entries(rec)) {
     const ver = str(rawVer);
-    const pkg = rawPkg.toLowerCase().replace(/^@[^/]+\//, '');
     if (!ver) continue;
     for (const known of KNOWN_VULNERABLE_PACKAGES) {
-      if ((pkg === known.pkg || pkg.endsWith('/' + known.pkg)) && versionVulnerable(ver, known)) {
+      if (pkgMatchesKnown(rawPkg, known.pkg) && versionVulnerable(ver, known)) {
         out.push({pkg: rawPkg, version: ver, cve: known.cve, fix: known.fix});
       }
     }

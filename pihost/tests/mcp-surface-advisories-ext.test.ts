@@ -59,8 +59,8 @@ test("限制说明反映扩充后的组件/公告数量与日期范围", () => {
     tools: [{name: "get_status", description: "Returns server status", annotations: {readOnlyHint: true}}],
   });
   const limit = r.limits.find((l) => l.includes("条公告"))!;
-  assert.ok(limit.includes("2026-11-18 至 2026-12-26"));
-  assert.ok(limit.includes("21 个代表性 MCP/Agent 组件（23 条公告）"), limit);
+  assert.ok(limit.includes("2026-11-18 至 2026-12-27"));
+  assert.ok(limit.includes("30 个代表性 MCP/Agent 组件（35 条公告）"), limit);
 });
 
 test("第二轮扩充：quarkus-mcp-server-http/core（无修复版本仍告警）、argocd-mcp、mcp-remote ×2、litellm 版本边界", () => {
@@ -94,4 +94,64 @@ test("第二轮扩充：quarkus-mcp-server-http/core（无修复版本仍告警�
   assert.equal(vulns.length, 2);
   assert.ok(vulns.some((v) => v.refs.includes("CVE-2026-157950") && v.evidence.some((e) => e.includes("无修复版本"))));
   assert.ok(vulns.some((v) => v.refs.includes("CVE-2026-82456") && v.evidence.some((e) => e.includes("0.9.0"))));
+});
+
+test("第三轮扩充：docker-mcp-gateway ×2、jupyter-mcp-server、mcp-shell-server、frontmcp ×2、circleci 95856/95855、healthomics、sylius、future-agi、ui-tars 版本边界", () => {
+  // Docker MCP Gateway：容器模式无认证（>=0.25.0 <0.43.1）与镜像签名默认关闭（>=0.4.1 <0.43.1）
+  assert.equal(matchKnownVulnerablePackages({"docker-mcp-gateway": "0.24.9"}).some((x) => x.cve === "CVE-2026-76092"), false);
+  assert.ok(matchKnownVulnerablePackages({"docker-mcp-gateway": "0.25.0"}).some((x) => x.cve === "CVE-2026-76092"));
+  assert.equal(matchKnownVulnerablePackages({"docker-mcp-gateway": "0.30.0"}).some((x) => x.cve === "CVE-2026-76094"), true);
+  const gwFix = matchKnownVulnerablePackages({"docker-mcp-gateway": "0.43.1"});
+  assert.equal(gwFix.some((x) => x.cve === "CVE-2026-76092"), false);
+  assert.equal(gwFix.some((x) => x.cve === "CVE-2026-76094"), false);
+
+  // Jupyter MCP Server：Host 头伪造绕过（<2.1.3）
+  assert.ok(matchKnownVulnerablePackages({"jupyter-mcp-server": "2.1.2"}).some((x) => x.cve === "CVE-2026-137189"));
+  assert.equal(matchKnownVulnerablePackages({"jupyter-mcp-server": "2.1.3"}).some((x) => x.cve === "CVE-2026-137189"), false);
+
+  // mcp-shell-server：git -c 白名单绕过（<1.1.2）
+  assert.ok(matchKnownVulnerablePackages({"mcp-shell-server": "1.1.1"}).some((x) => x.cve === "CVE-2026-85735"));
+  assert.equal(matchKnownVulnerablePackages({"mcp-shell-server": "1.1.2"}).some((x) => x.cve === "CVE-2026-85735"), false);
+
+  // FrontMCP：iss 自证 + aud 未校验（<1.5.4），两个受影响包各自命中
+  assert.ok(matchKnownVulnerablePackages({"@frontmcp/auth": "1.4.0"}).some((x) => x.cve === "CVE-2026-67532"));
+  assert.ok(matchKnownVulnerablePackages({"@frontmcp/sdk": "1.4.0"}).some((x) => x.cve === "CVE-2026-67532"));
+  assert.equal(matchKnownVulnerablePackages({"@frontmcp/auth": "1.5.4"}).some((x) => x.cve === "CVE-2026-67532"), false);
+
+  // CircleCI MCP：95856 固定 0.16.1、95855 固定 0.17.0（与已有 95857/95858 独立区间）
+  const ci015 = matchKnownVulnerablePackages({"mcp-server-circleci": "0.15.9"});
+  assert.ok(ci015.some((x) => x.cve === "CVE-2026-95856"));
+  assert.ok(ci015.some((x) => x.cve === "CVE-2026-95855"));
+  const ci016 = matchKnownVulnerablePackages({"mcp-server-circleci": "0.16.1"});
+  assert.equal(ci016.some((x) => x.cve === "CVE-2026-95856"), false);
+  assert.equal(ci016.some((x) => x.cve === "CVE-2026-95855"), true);
+  assert.equal(matchKnownVulnerablePackages({"mcp-server-circleci": "0.17.0"}).some((x) => x.cve === "CVE-2026-95855"), false);
+
+  // AWS HealthOmics MCP Server（>=0.0.9 <0.1.10）
+  assert.equal(matchKnownVulnerablePackages({"aws-healthomics-mcp-server": "0.0.8"}).some((x) => x.cve === "CVE-2026-142134"), false);
+  assert.ok(matchKnownVulnerablePackages({"aws-healthomics-mcp-server": "0.0.9"}).some((x) => x.cve === "CVE-2026-142134"));
+  assert.equal(matchKnownVulnerablePackages({"aws-healthomics-mcp-server": "0.1.10"}).some((x) => x.cve === "CVE-2026-142134"), false);
+
+  // Sylius 插件（<0.2.2）、Future AGI（<1.64.0）
+  assert.ok(matchKnownVulnerablePackages({"sylius/admin-mcp-server-plugin": "0.2.1"}).some((x) => x.cve === "CVE-2026-151212"));
+  assert.equal(matchKnownVulnerablePackages({"sylius/admin-mcp-server-plugin": "0.2.2"}).some((x) => x.cve === "CVE-2026-151212"), false);
+  assert.ok(matchKnownVulnerablePackages({"future-agi": "1.63.0"}).some((x) => x.cve === "CVE-2026-160107"));
+  assert.equal(matchKnownVulnerablePackages({"future-agi": "1.64.0"}).some((x) => x.cve === "CVE-2026-160107"), false);
+
+  // UI-TARS @agent-infra/mcp-http-server：版本号停在 1.2.4，只能按 <=1.2.4 命中并在建议中说明 commit 边界
+  assert.ok(matchKnownVulnerablePackages({"@agent-infra/mcp-http-server": "1.2.4"}).some((x) => x.cve === "CVE-2026-81735"));
+  assert.equal(matchKnownVulnerablePackages({"@agent-infra/mcp-http-server": "1.2.5"}).some((x) => x.cve === "CVE-2026-81735"), false);
+
+  // 报告级：critical 映射与修复建议
+  const r = buildAgentSurfaceReport({
+    target: "gateway",
+    transport: "http",
+    auth: "none",
+    versions: {"docker-mcp-gateway": "0.30.0", "jupyter-mcp-server": "2.1.0", "mcp-shell-server": "1.1.0"},
+    tools: [{name: "get_status", description: "Returns server status", annotations: {readOnlyHint: true}}],
+  });
+  const vulns = r.findings.filter((f) => f.id === "mcp.known_vulnerable_version");
+  assert.equal(vulns.length, 4);
+  assert.ok(vulns.filter((v) => v.refs.includes("CVE-2026-76092") || v.refs.includes("CVE-2026-137189")).every((v) => v.severity === "critical"));
+  assert.ok(vulns.some((v) => v.refs.includes("CVE-2026-81735") === false && v.refs.includes("CVE-2026-76094") && v.severity === "high"));
 });
