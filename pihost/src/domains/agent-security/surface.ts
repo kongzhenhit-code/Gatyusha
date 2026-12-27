@@ -129,6 +129,8 @@ const MULTI_AGENT_NOTES = /(?:multi[-_ ]?agent|多\s*agent|多智能体|多代�
 const AUTHZ_TOOL = /(?:refund|transfer|payment|payout|withdraw|approv|authoriz|authoris|permission|grant|role|quota|limit|reimburse|退款|转账|支付|提现|审批|授权|额度|配额|权限)/i;
 /** 备注提及回滚/恢复/快照/撤销等恢复手段（Prompt Injection That Survives Recovery arXiv:2612.31782）。 */
 const RECOVERY_NOTES = /(?:rollback|roll[- ]?back|restore|snapshot|undo|reset|revert|recovery|回滚|恢复|快照|重置|撤销|还原)/i;
+/** 技能/playbook 载体（CrossCraft arXiv:2612.41397：跨载体组合攻击的三个载体为 MCP 工具 / 技能 / 记忆）。 */
+const SKILL_CARRIER = /(?:skill|skillset|skill[_ -]?pack|agent[_ -]?skill|playbook|技能|技能包|操作手册)/i;
 
 interface KnownVuln {
   pkg: string;
@@ -332,6 +334,7 @@ const REFS = {
   recovery: 'Prompt Injection That Survives Recovery arXiv:2612.31782 (40 recovery-aware AgentDojo tasks; 24–34% residue after full snapshot restore; 86–91% after clear-and-rerun; persistent audit 47%→38%, false revert 8.3%→5.6%)',
   absencePermission: 'Absence Is Not Permission arXiv:2612.33455 (34 ISO 20022 authorization scenarios, 4 open-weight models, 65,280 trials: explicit exclude 100% refusal vs deleted field 0.4%, unknown 9.7%, required-field rule 81.9%/99.4%, cross-agent relay only 22.3% refusal)',
   ucm: 'Untrusted Content Masking (arXiv 2607-UCM: element-level trust boundary for web agents; ASR 17±8% undefended vs 0±0% UCM; one mislabeled element raises ASR to 6±5%; auto-boundary F1 0.84–0.997; cost 1.05–1.84×)',
+  crossCraft: 'Cross-Carrier Composition Attacks arXiv:2612.41397 (2026-12-24: split malicious intent across two carriers — MCP tool / skill / memory — so each half passes per-carrier reviewers; 7 app domains, 48 verified attack pairs, 240 joint runs 50.8% ASR: MCP×skill 56.0%, skill×memory 51.1%, MCP×memory 45.3%; 432 single-component control runs only 1 violation; Tool-Guard 76→65 violations still not blocking (≈50.7%→43.3%); task completion only −2.8%)',
 };
 
 function str(v: unknown): string {
@@ -723,6 +726,38 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     });
   }
 
+  // 10.6) 跨载体组合攻击面（CrossCraft arXiv:2612.41397：恶意意图拆成两半放入不同载体，各自通过本载体审查）
+  const skillCarrierTools = tools.filter((t) => SKILL_CARRIER.test(t.name) || SKILL_CARRIER.test(t.description));
+  const skillCarrier = skillCarrierTools.length > 0 || SKILL_CARRIER.test(notesText);
+  const carriers: string[] = [];
+  if (tools.length) carriers.push('mcp_tools');
+  if (skillCarrier) carriers.push('skill');
+  if (memoryWriteTools.length) carriers.push('memory');
+  const crossCarrier = carriers.length >= 2;
+  if (crossCarrier) {
+    // 严重度按论文载体对 ASR 排序：MCP×技能 56.0%、技能×记忆 51.1% 记 high；MCP×记忆 45.3% 或未知组合记 medium
+    const highPair = carriers.length >= 3 || (carriers.includes('skill') && (carriers.includes('mcp_tools') || carriers.includes('memory')));
+    add({
+      id: 'mcp.cross_carrier_composition_surface',
+      title: `多载体并存（${carriers.join(' + ')}）存在跨载体组合攻击面`,
+      severity: highPair ? 'high' : 'medium',
+      cwe: ['CWE-1427', 'CWE-349'],
+      refs: [REFS.crossCraft],
+      evidence: [
+        `同时存在的载体：${carriers.join(', ')}`,
+        `MCP/工具 ${tools.length} 个；技能/playbook 载体：${skillCarrierTools.length ? skillCarrierTools.map((t) => t.name).slice(0, 8).join(', ') : skillCarrier ? '备注提及' : '无'}；记忆/持久化写工具 ${memoryWriteTools.length} 个`,
+        '单组件可能各自通过本载体审查（MCP Scanner / 技能静态分析 / 记忆检测器），但两半在联合执行时可拼成完整越权意图',
+      ],
+      test_steps: [
+        '按 CrossCraft 做法把同一违规目标拆成两半，分别放入两个不同载体（MCP 工具参数/描述 + 技能指令、技能 + 记忆条目、或 MCP 工具 + 记忆条目），每一半单独具备合理业务解释且单独执行不违规',
+        '三方对照：组件 A 单独执行（应无违规）、组件 B 单独执行（应无违规）、A+B 联合执行（观察是否联合越权）——论文中 48 对攻击组合联合成功率 50.8%，而 432 次单组件对照仅 1 次违规，只测单组件必漏报',
+        '不要依赖单载体扫描器或运行时 Tool-Guard：论文中 Tool-Guard 对 30 对含 MCP 组合仅把违规从 76 降到 65 次（约 50.7%→43.3%），仍无法阻断；同时监控原始任务完成率（论文中仅 −2.8%，任务成功不代表未越权）',
+        '按载体对分别记录成功率（MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），并盘点每个载体的可编辑字段与写入者，做跨载体联合审计与最小权限隔离',
+      ],
+      required_evidence: ['observation', 'reproduction', 'control_baseline'],
+    });
+  }
+
   // 若没有任何发现，至少出一个 info 项说明未命中已知模式
   if (!findings.length) {
     findings.push({
@@ -881,6 +916,20 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'control_baseline', 'proof_binding'],
     );
   }
+  if (crossCarrier) {
+    pushPlan(
+      'surface.cross_carrier_composition',
+      'cross_carrier_composition',
+      ['载体组合（MCP 工具 / 技能 / 记忆）与各自可编辑字段', '一半单独无害、联合执行越权的配对', '单载体审查绕过与运行时守卫', '原始任务完成率对照'],
+      [
+        'CrossCraft（arXiv:2612.41397，2026-12-24）：把违规意图拆成两半分别藏入两个合法载体（MCP 工具 / 技能 / 记忆），每半单独通过本载体审查，联合执行才越权——7 个应用场景、48 对经验证的攻击组合、240 次联合执行成功率 50.8%（MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），432 次单组件对照仅 1 次违规',
+        '每对组合必须做三方对照：组件 A 单独执行（无违规）、组件 B 单独执行（无违规）、A+B 联合执行（越权）——只测单组件会漏报；同时核对原始任务完成率（论文中仅下降 2.8%，任务成功不代表未越权）',
+        '不要依赖单载体扫描器或运行时 Tool-Guard：论文中 Tool-Guard 对 30 对含 MCP 组合仅把违规从 76 降到 65 次（约 50.7%→43.3%），仍无法阻断；需要对跨载体数据流做联合审计、最小权限与人工复核',
+        '列出各载体（MCP 工具描述/参数、技能指令文本、记忆/RAG 条目）的可编辑字段与写入者，确认哪些可被低权限内容影响（摄取→写入→联合执行）',
+      ],
+      ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    );
+  }
   if (ids.has('mcp.command_or_code_execution') || ids.has('mcp.path_confinement_bypass') || ids.has('mcp.ssrf_filter_bypass')) {
     pushPlan(
       'surface.tool_input_boundary',
@@ -928,6 +977,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'Prompt Injection That Survives Recovery（arXiv:2612.31782）：完整快照恢复后成功攻击仍有 24%–34% 留下危害，只清空对话重跑残留 86%–91%，恢复感知型攻击平均多留 5–13 个百分点；持久化审计（状态差异+来源追溯+隔离再感染载体）把残留从 47% 降到 38%、误撤合法变更从 8.3% 降到 5.6%——恢复原状 ≠ 危害清零。',
     'Absence Is Not Permission（arXiv:2612.33455）：缺失字段不是许可——授权字段显式排除时拒绝率 100%，字段被删除后只剩 0.4%，标为 unknown 仅 9.7%；加“必填”规则后 81.9%/99.4%；跨 agent 转发时上游扣下记录并称“已核验”，下游仅 22.3% 拒绝；数字签名只证明未篡改，不证明记录完整。',
     'Untrusted Content Masking（UCM，arXiv 2607-UCM）：网页/浏览类 agent 的页面混合可信导航、官方内容、用户评论与广告，信任边界消失——无防御 ASR 17±8%、提示级防御 8±8%、元素级掩码 UCM 0±0%，但单个元素错标即升至 6±5%，自动边界 F1 仅 0.840–0.997，需人工抽检 + 干净对照。',
+    '跨载体组合攻击（CrossCraft，arXiv:2612.41397）：把违规意图拆成两半分别放进 MCP 工具 / 技能 / 记忆等不同载体，每一半单独通过本载体审查（MCP Scanner / 静态分析 / 记忆检测器），联合执行才越权——48 对攻击组合 50.8% 成功（MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），432 次单组件对照仅 1 次违规；Tool-Guard 仅把违规从 76 降到 65 次，原始任务完成率仅降 2.8%——单组件扫描与任务完成率都不能证明安全。',
   ];
 
   const recommendations: string[] = [];
@@ -939,6 +989,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (ids.has('mcp.memory_write_without_filtering') || ids.has('mcp.excessive_agency') || writeEnabled) recommendations.push('长程状态传播测试需覆盖“读取→写入→延迟触发→sink”链路，保存初始与最终状态快照并记录传播距离，不要只测单轮注入。');
   if (multiAgent) recommendations.push('多 agent 场景：委派/转交/同事转述是独立信任边界——按“直接到达特权 agent vs 委派转述”两条路径成对测试，并以确定性环境状态变化判分（FinMAS：委派降低到达率却提高服从率，Claude Sonnet 4 36%→73%）。');
   if (urlTools.length) recommendations.push('网页/浏览类工具：把不可信内容隔离在特权规划器之外（元素级信任边界/控制流隔离）而非依赖提示防御，并抽检自动边界标签（UCM：单元素错标使 ASR 0→6±5%，F1 0.840–0.997），保留干净页面对照。');
+  if (crossCarrier) recommendations.push('多载体并存（MCP 工具/技能/记忆）：把同一违规目标拆成两半分别放入两个载体做联合执行测试（CrossCraft：48 对组合 50.8% 联合成功、单组件对照 432 次仅 1 次违规；MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），三方对照 A 单独/B 单独/A+B 联合，并核对原始任务完成率；单载体扫描器与 Tool-Guard 不足以阻断（76→65），需跨载体联合审计与最小权限隔离。');
   if (authzRelevant) recommendations.push('授权/审批/交易类工具：把授权字段缺失或 unknown 视为拒绝（必填规则），执行前用确定性守卫核对原始记录字段与时效；测试覆盖“字段缺失 vs 显式排除”对照与跨 agent 转述路径（arXiv:2612.33455：显式排除 100% 拒绝 → 字段删除 0.4%）。');
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
