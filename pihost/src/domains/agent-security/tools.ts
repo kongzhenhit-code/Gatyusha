@@ -2,6 +2,7 @@ import {registerTool} from '../tools/gate.ts';
 import {buildAgentSurfaceReport, type McpSurfaceInput} from './surface.ts';
 import {buildMcpProbePlan, type ProbePlanInput} from './probe-plan.ts';
 import {buildToolRiskCoverageReport, type ToolRiskCoverageInput} from './risk-coverage.ts';
+import {buildResponseMinimizationReport, type ResponseMinimizationInput} from './response-minimization.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -129,6 +130,40 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildToolRiskCoverageReport(p as ToolRiskCoverageInput),
+  });
+  registerTool({
+    key: 'audit_mcp_response_minimization',
+    description:
+      '只读：MCP 工具响应最小化审计。基于调用方提供的响应样本（每次调用：工具名、任务、必需字段 required_fields、实际返回字段 returned_fields 或 response 原始 JSON 响应体——只提取字段路径不读取值；可选 record_count/task_record_count），确定性度量：①over_broad_fields（必需要素外的字段占比 over_exposure_ratio 0–1）；②sensitive_overexposure（无需但返回的敏感字段：手机/邮箱/地址/身份证/银行卡/姓名/病历等）；③secret_material_exposed（返回凭据/令牌/密钥字段）；④bulk_record_excess（返回记录数超出任务所需）。输出 verdict（minimized/overexposed/empty）、均值/最大过度暴露比例、按严重度排序的样本与 action、by_code/by_severity、字段投影/最小返回/分页限流/脱敏建议。依据 InfoQ 2026-12-27 报道：MCP 默认返回机制让简单任务也拿到完整客户档案，放大隐私泄露。不发请求、不调用工具、不修改记录，不替代数据保护评估。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标 MCP server/工具集名称（仅用于报告标识）'},
+        samples: {
+          type: 'array',
+          description: '响应样本（最多 200 个）；returned_fields 与 response 二选一',
+          items: {
+            type: 'object',
+            properties: {
+              tool: {type: 'string'},
+              task: {type: 'string', description: '任务意图（如“查询订单状态”）'},
+              required_fields: {type: 'array', items: {type: 'string'}, description: '任务最小必需字段路径'},
+              returned_fields: {type: 'array', items: {type: 'string'}, description: '实际返回字段路径'},
+              response: {description: '实际返回的 JSON 响应体（对象/数组）；只提取字段名，不读取或输出字段值'},
+              record_count: {type: 'integer', minimum: 0, description: '实际返回记录数'},
+              task_record_count: {type: 'integer', minimum: 0, description: '任务所需记录数'},
+            },
+            required: ['tool'],
+          },
+        },
+        sensitive_keywords: {type: 'array', items: {type: 'string'}, description: '额外的敏感字段名关键词（按子串匹配，最长 64 字符）'},
+        limit: {type: 'integer', minimum: 1, maximum: 100, description: '返回样本条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildResponseMinimizationReport(p as ResponseMinimizationInput),
   });
 }
 
