@@ -59,8 +59,8 @@ test("限制说明反映扩充后的组件/公告数量与日期范围", () => {
     tools: [{name: "get_status", description: "Returns server status", annotations: {readOnlyHint: true}}],
   });
   const limit = r.limits.find((l) => l.includes("条公告"))!;
-  assert.ok(limit.includes("2026-11-18 至 2026-12-27"));
-  assert.ok(limit.includes("31 个代表性 MCP/Agent 组件（36 条公告）"), limit);
+  assert.ok(limit.includes("2026-11-18 至 2026-12-28"));
+  assert.ok(limit.includes("35 个代表性 MCP/Agent 组件（41 条公告）"), limit);
 });
 
 test("第二轮扩充：quarkus-mcp-server-http/core（无修复版本仍告警）、argocd-mcp、mcp-remote ×2、litellm 版本边界", () => {
@@ -151,7 +151,9 @@ test("第三轮扩充：docker-mcp-gateway ×2、jupyter-mcp-server、mcp-shell-
     tools: [{name: "get_status", description: "Returns server status", annotations: {readOnlyHint: true}}],
   });
   const vulns = r.findings.filter((f) => f.id === "mcp.known_vulnerable_version");
-  assert.equal(vulns.length, 4);
+  // docker-mcp-gateway 0.30.0 ×2 + jupyter-mcp-server 2.1.0 ×2（CVE-2026-137189 与第五轮 CVE-2026-160650）+ mcp-shell-server 1.1.0 ×1
+  assert.equal(vulns.length, 5);
+  assert.ok(vulns.some((v) => v.refs.includes("CVE-2026-160650") && v.severity === "high"));
   assert.ok(vulns.filter((v) => v.refs.includes("CVE-2026-76092") || v.refs.includes("CVE-2026-137189")).every((v) => v.severity === "critical"));
   assert.ok(vulns.some((v) => v.refs.includes("CVE-2026-81735") === false && v.refs.includes("CVE-2026-76094") && v.severity === "high"));
 });

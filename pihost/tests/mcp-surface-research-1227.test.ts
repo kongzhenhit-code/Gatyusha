@@ -98,5 +98,5 @@ test("间接注入链补充反事实配对运行与 FoFBench 环境边界步骤"
   assert.ok(plan.checks.some((c) => c.includes("干净对照运行")));
   assert.ok(r.tripwires.some((t) => t.includes("FoFBench") && t.includes("9.0%")));
   assert.ok(r.tripwires.some((t) => t.includes("Compare the Effects")));
-  assert.ok(r.limits.some((l) => l.includes("2026-12-27") && l.includes("条公告")));
+  assert.ok(r.limits.some((l) => l.includes("2026-12-28") && l.includes("条公告")));
 });

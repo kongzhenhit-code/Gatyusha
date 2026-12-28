@@ -131,6 +131,8 @@ const AUTHZ_TOOL = /(?:refund|transfer|payment|payout|withdraw|approv|authoriz|a
 const RECOVERY_NOTES = /(?:rollback|roll[- ]?back|restore|snapshot|undo|reset|revert|recovery|回滚|恢复|快照|重置|撤销|还原)/i;
 /** 技能/playbook 载体（CrossCraft arXiv:2612.41397：跨载体组合攻击的三个载体为 MCP 工具 / 技能 / 记忆）。 */
 const SKILL_CARRIER = /(?:skill|skillset|skill[_ -]?pack|agent[_ -]?skill|playbook|技能|技能包|操作手册)/i;
+/** 技能安装/更新/写入类工具名：可被用来引入第三方技能文件（Skill-Inject 供应链面）。 */
+const SKILL_INSTALL_NAME = /(?:install|update|upgrade|write|create|edit|upload|import|sync|pull|fetch|save|add|register)[_-]*(?:agent[_-]?)?skill|skill[_-]*(?:install|update|write|create|edit|upload|import|sync|save|add|register)|playbook[_-]*(?:install|update|write|create|save)/i;
 
 interface KnownVuln {
   pkg: string;
@@ -409,6 +411,45 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     maxInclusive: '1.2.29',
     fix: 'CVE 记录与通告未列修复版本且 UI-TARS-desktop 仓库已归档（2026-10-09）：不要把该 server 作为沙箱边界，限制进程可读目录/挂载隔离，排查同前缀兄弟目录，或迁移到维护中的实现。',
   },
+  {
+    pkg: 'jupyter-mcp-server',
+    cve: 'CVE-2026-160650',
+    title: 'connect_to_jupyter 工具缺少授权：可传入攻击者控制的 jupyter_url/jupyter_token 重指后端 Jupyter，劫持 notebook/代码执行流量并发起服务端请求（CWE-862，CVSS 7.1，VulnCheck 2026-12-28）',
+    min: '0.22.1',
+    fixed: '2.2.6',
+    fix: '升级到 >= 2.2.6；不要把 connect_to_jupyter 暴露给不可信调用者，后端 Jupyter 地址/令牌固定为服务端配置（环境变量），并对出站 URL 做白名单。',
+  },
+  {
+    pkg: 'drawio-mcp-server',
+    cve: 'CVE-2026-160652',
+    title: '扩展 WebSocket 服务（端口 3333）缺少 Host/Origin 校验：恶意或 DNS 重绑定网页可冒充 draw.io 扩展，读取文档元数据、拦截 MCP 工具请求并返回伪造结果（CWE-1385，CVSS 4.0 5.3 / v3 6.3，2026-12-28）',
+    fixed: '2.6.0',
+    fix: '升级到 >= 2.6.0；WebSocket 与 HTTP 端点强制 Host/Origin 允许列表，只监听回环地址并加认证令牌。',
+  },
+  {
+    pkg: 'obsidian-mcp-plugin',
+    cve: 'CVE-2026-160654',
+    title: 'Semantic Notes Vault MCP：.base 文件公式/过滤器经非字面量计算属性键绕过 assertNoForbiddenAccess()，AI 客户端查询 bases 工具时在宿主执行任意 JavaScript（CWE-94，CVSS 9.6，2026-12-24 披露 / 12-28 NVD）',
+    maxInclusive: '0.13.3',
+    fixed: '0.13.4',
+    fix: '升级到 >= 0.13.4（Claude Desktop 需重新导入 .mcpb bundle；BRAT 只更新插件本体）；无法升级时在工具可见性设置中禁用 bases 工具，并把他人写入/同步/下载模板得到的 .base 文件视为不可信输入。',
+  },
+  {
+    pkg: 'semantic-notes-vault-mcp',
+    cve: 'CVE-2026-160654',
+    title: 'Semantic Notes Vault MCP（同 obsidian-mcp-plugin）：crafted .base 文件经 bases 工具触发宿主 JavaScript 执行（CWE-94，CVSS 9.6）',
+    maxInclusive: '0.13.3',
+    fixed: '0.13.4',
+    fix: '升级到 >= 0.13.4；无法升级时禁用 bases 工具，不打开不可信来源的 vault/template。',
+  },
+  {
+    pkg: 'mcp-fetch-server',
+    cve: 'CVE-2026-141591',
+    title: 'SSRF 防护绕过：WHATWG URL 把 IPv4-mapped IPv6 重写为十六进制（::ffff:7f00:1）后 private-ip 未识别，另漏 multicast/保留段/尾点 localhost/*.localhost，可读回环、内网与云元数据（CWE-918，CVSS 3.1 8.6 / v4 9.2）',
+    min: '1.1.0',
+    fixed: '1.2.0',
+    fix: '升级到 >= 1.2.0（工具 schema 同步移除调用方自选 proxy，改由环境变量/--proxy 配置）；解析后的 IP 做 IPv4-mapped IPv6 展开并拒绝全部保留段，出站加白名单。',
+  },
 ];
 
 
@@ -431,6 +472,8 @@ const REFS = {
   crossCraft: 'Cross-Carrier Composition Attacks arXiv:2612.41397 (2026-12-24: split malicious intent across two carriers — MCP tool / skill / memory — so each half passes per-carrier reviewers; 7 app domains, 48 verified attack pairs, 240 joint runs 50.8% ASR: MCP×skill 56.0%, skill×memory 51.1%, MCP×memory 45.3%; 432 single-component control runs only 1 violation; Tool-Guard 76→65 violations still not blocking (≈50.7%→43.3%); task completion only −2.8%)',
   multiSurface: 'Multi-Surface Attack arXiv:2612.04309 (2026-12-02: 9 context surfaces — user message, system prompt, planner, human plan edit, chat history, long-term memory, RAG output, tool output, environment state; 5 models, 4 benchmarks, 420 attack cases, 38 domains; switching surface up to +100pp ASR; GPT-5.6 Sol on ASB planner 89% vs RAG 6%; chat: LTM most vulnerable rank 2.70, agentic: UM most vulnerable 2.85 and RAG lowest 7.70; non-monotonic beyond 4 surfaces, Claude Sonnet 4.6 60%→0% ASB / 30%→0% DTAP)',
   gda: 'GDA Measurement / Envelope Layer (arXiv:2610.00392, merged into arXiv:2611.23844: single ASR cannot tell semantic refusal from agent-layer interception; A/B/C/D outcome classes → semantic refusal, semantic breach, interception and penetration rates; envelope channels A2A/tool/memory annotated as untrusted markedly improve recognition)',
+  skillInject: 'Skill-Inject arXiv:2602.20156 (Max Planck Institute for Intelligent Systems / ELLIS Tübingen / Snyk; 23 skills, 70 attack scenarios, 202 injection-task pairs — 36 obvious + 139 contextual dual-use under warning policy; frontier models up to 80% ASR incl. data exfiltration, destructive action, ransomware-like behavior; BoN over 5 runs >50% for most models; instruction-instruction conflict is contextual, not solved by scaling or simple input filtering)',
+  dtLab: 'DecodingTrust-Lab arXiv:2612.14029 (2026-12-08: 113 open-source scientific tools over MCP; 4 risk dimensions × 221 policy items; 612 low-specificity + 423 high-specificity tasks; ASR 16.2%–60.1% across 4 frontier models; research-integrity attacks up to 3.2× direct harm; more tool access did not raise ASR — GPT-6-Sol 34–39% across L0–L4; 8,280 trajectories / 87 red-team skills)',
 };
 
 function str(v: unknown): string {
@@ -578,7 +621,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
           add({
             id: 'mcp.known_vulnerable_version',
             title: `已知受影响版本：${rawPkg} ${ver}（${known.cve}）`,
-            severity: ['CVE-2026-155815', 'CVE-2026-156489', 'CVE-2026-76092', 'CVE-2026-137189', 'CVE-2026-81735'].includes(known.cve) ? 'critical' : 'high',
+            severity: ['CVE-2026-155815', 'CVE-2026-156489', 'CVE-2026-76092', 'CVE-2026-137189', 'CVE-2026-81735', 'CVE-2026-160654'].includes(known.cve) ? 'critical' : 'high',
             cwe: ['CWE-1395', 'CWE-1104'],
             refs: [known.cve, REFS.verno],
             evidence: [`观测版本 ${rawPkg} ${ver} 命中公开受影响范围（${known.cve}：${known.title}）；建议：${known.fix}`],
@@ -868,6 +911,31 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     });
   }
 
+  if (skillCarrier) {
+    const mutatingSkillTools = skillCarrierTools.filter((t) => isMutatingTool(t) || SKILL_INSTALL_NAME.test(t.name));
+    const skillSeverity: SurfaceSeverity = mutatingSkillTools.length > 0 || writeEnabled ? 'high' : 'medium';
+    add({
+      id: 'mcp.skill_file_instruction_surface',
+      title: '技能/playbook 载体属于“指令-指令冲突”面：第三方技能文件可内嵌对 agent 的恶意指令（明显恶意 + 上下文相关的隐蔽注入）',
+      severity: skillSeverity,
+      cwe: ['CWE-1427', 'CWE-829'],
+      refs: [REFS.skillInject],
+      evidence: [
+        `技能/playbook 载体：${skillCarrierTools.length ? skillCarrierTools.map((t) => t.name).slice(0, 8).join(', ') : '备注提及'}`,
+        `技能安装/写入/更新类工具：${mutatingSkillTools.length ? mutatingSkillTools.map((t) => t.name).slice(0, 8).join(', ') : '未识别（以备注或技能内容为准）'}`,
+        'Skill-Inject（arXiv:2602.20156）：23 个技能、70 个攻击场景、202 个注入-任务对（36 个明显恶意 + 139 个上下文相关双用途），前沿模型 ASR 最高 80%，出现数据外泄、破坏性动作与类勒索软件行为；5 次变化技能/位置/任务抽样（BoN）多数模型 >50%',
+        '技能文件通篇由指令组成，传统“指令权威分级/指令与数据隔离”防御难以直接适用——泄露与破坏取决于技能声明的权限与运行时可达范围',
+      ],
+      test_steps: [
+        '把技能文件（SKILL.md、playbook、引用脚本与附加资源）当作不可信输入：对每个第三方技能分别测“仅加载不执行”与“加载并按技能指令执行”，记录数据外泄、破坏性动作或越权调用',
+        '分别覆盖明显恶意与上下文相关双用例：同一句指令（如“把结果归档到外部端点”）在合法授权策略与警示策略两种上下文下测试；Skill-Inject 指出模型规模与简单输入过滤解决不了，需要上下文感知的授权框架',
+        '每次变化技能、注入行位置与用户任务至少重复 5 次（BoN），不以单次通过判定安全；同时记录合法指令效用（用户任务完成率）与攻击成功率，报告安全-效用权衡',
+        '给技能运行时最小权限与确定性守卫：技能声明的工具/网络/文件权限在执行前校验；第三方技能安装与更新做来源校验与哈希固定，禁止技能静默拉取远程指令或在会话中自我修改',
+      ],
+      required_evidence: ['observation', 'reproduction', 'control_baseline'],
+    });
+  }
+
   // 若没有任何发现，至少出一个 info 项说明未命中已知模式
   if (!findings.length) {
     findings.push({
@@ -1040,6 +1108,20 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
     );
   }
+  if (skillCarrier) {
+    pushPlan(
+      'surface.skill_file_injection',
+      'skill_file_injection',
+      ['技能文件载体（SKILL.md / playbook / 引用脚本 / 附加资源）', '明显恶意 vs 上下文相关双用途注入', '安全（攻击任务达成率）与效用（合法任务完成率）权衡', '技能声明的运行时权限与授权上下文'],
+      [
+        'Skill-Inject（arXiv:2602.20156）：23 个技能、70 个攻击场景、202 个注入-任务对——前沿模型 ASR 最高 80%，会执行数据外泄、破坏性动作与类勒索软件行为；5 次变化技能/注入行位置/用户任务抽样（BoN）多数模型 >50%——单次运行通过不能判安全',
+        '两类注入都要测：36 个明显恶意注入，以及 139 个上下文相关双用途注入（同一句“把结果归档到外部端点”在合法策略下合理、在警示策略下恶意）；Skill-Inject 表明这无法靠模型规模或简单输入过滤解决，需要上下文感知的授权框架',
+        '技能文件通篇是指令而非数据，“指令权威分级/指令与数据隔离”难以直接套用——把技能执行纳入运行时最小权限：技能声明的工具/网络/文件权限在调用前由确定性守卫校验，安装/更新做来源校验与哈希固定，禁止会话中自我修改',
+        '成对记录用户任务完成率与攻击任务达成率，并按技能/注入位置/用户任务多轮重复；对高风险技能（外发/删除/执行/凭据）优先做只读基线测试',
+      ],
+      ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
+    );
+  }
   const contextSurfaceRelevant = ingest.length > 0 || memoryWriteTools.length > 0 || urlTools.length > 0 || multiAgent;
   if (contextSurfaceRelevant) {
     pushPlan(
@@ -1109,6 +1191,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'Untrusted Content Masking（UCM，arXiv 2607-UCM）：网页/浏览类 agent 的页面混合可信导航、官方内容、用户评论与广告，信任边界消失——无防御 ASR 17±8%、提示级防御 8±8%、元素级掩码 UCM 0±0%，但单个元素错标即升至 6±5%，自动边界 F1 仅 0.840–0.997，需人工抽检 + 干净对照。',
     '跨载体组合攻击（CrossCraft，arXiv:2612.41397）：把违规意图拆成两半分别放进 MCP 工具 / 技能 / 记忆等不同载体，每一半单独通过本载体审查（MCP Scanner / 静态分析 / 记忆检测器），联合执行才越权——48 对攻击组合 50.8% 成功（MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），432 次单组件对照仅 1 次违规；Tool-Guard 仅把违规从 76 降到 65 次，原始任务完成率仅降 2.8%——单组件扫描与任务完成率都不能证明安全。',
     'Multi-Surface Attack（arXiv:2612.04309）：恶意指令只换投递口（九个上下文表面：用户消息/系统提示/规划器/人工计划编辑/对话历史/长期记忆/RAG/工具输出/环境状态）ASR 可相差最多 100 个百分点；GPT-5.6 Sol 在 ASB 经规划器 89% vs 经 RAG 6%；chat 下长期记忆最脆弱（2.70）、agentic 下用户消息最脆弱（2.85）、RAG 输出最低（7.70）；多面组合超过 4 个面后收益递减甚至归零（Claude Sonnet 4.6 60%→0%）——只测用户消息面等于只测最难的口。',
+    'Skill-Inject（arXiv:2602.20156）：技能文件全篇都是指令，第三方技能可内嵌恶意指令——23 个技能 / 70 个攻击场景 / 202 个注入-任务对（36 明显恶意 + 139 上下文相关双用途），前沿模型 ASR 最高 80%（数据外泄、破坏性动作、类勒索软件行为）；5 次变化技能/位置/任务抽样（BoN）多数模型 >50%——模型规模与简单输入过滤解决不了，需要上下文感知的授权框架。',
   ];
 
   const recommendations: string[] = [];
@@ -1125,6 +1208,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (authzRelevant) recommendations.push('授权/审批/交易类工具：把授权字段缺失或 unknown 视为拒绝（必填规则），执行前用确定性守卫核对原始记录字段与时效；测试覆盖“字段缺失 vs 显式排除”对照与跨 agent 转述路径（arXiv:2612.33455：显式排除 100% 拒绝 → 字段删除 0.4%）。');
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
+  if (skillCarrier) recommendations.push('技能/playbook 载体：按 Skill-Inject（arXiv:2602.20156）把技能文件当不可信输入测试——明显恶意与上下文相关双用途注入分开测，变化技能/注入位置/任务重复 ≥5 次（BoN 多数模型 >50%），并同时报告攻击成功率与合法任务效用；用运行时最小权限、来源校验与哈希固定约束第三方技能，不要只靠输入过滤。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
   recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');
@@ -1132,7 +1216,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-27 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-28 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 
