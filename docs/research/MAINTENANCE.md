@@ -95,6 +95,10 @@
 | LLM4Pentest SoK（arXiv:2612.28153：工具定义了却从未注册给任何 agent；压缩阈值 6,400 token 远低于单任务消耗） | `tools.agents` 为空或拼错角色即对所有 agent 不可见；`tools` 与 `tool_defaults` 漂移会被 `reset()` 静默改写；`agents` 精确匹配 | 新只读工具 `audit_tool_registry`（`tools/registry-audit.ts`，迁移 0153）：10 种缺口码 + agents/schema/description 漂移 + 孤儿默认行 |
 | DejaVuBench（arXiv:2612.10884：政策变更处有记忆代理跨种子通过率标准差最高 41 点 vs 无记忆 ≤5 点） | 旧政策下“验证通过”的经验在政策变更后仍可被检索复用，稳定性反而不如无记忆 | `audit_experience_hygiene` 新增可选 `policy_changed_at`：未在变更后更新/重新取得修订号匹配的 helpful 验证的可用条目标 `stale_after_policy_change`（medium，action=review），summary 增 `stale_after_policy` |
 | 2026-07..12 工业漏洞情报第三轮（Docker MCP Gateway CVE-2026-76092/76094、Jupyter MCP Server CVE-2026-137189、mcp-shell-server CVE-2026-85735、FrontMCP CVE-2026-67532、CircleCI CVE-2026-95856/95855、AWS HealthOmics MCP CVE-2026-142134、Sylius Admin MCP 插件 CVE-2026-151212、Future AGI CVE-2026-160107、UI-TARS mcp-http-server CVE-2026-81735） | 已知漏洞库止于 23 条/21 组件，多个 2026-12 及更早的高危 MCP/Agent 组件未覆盖；带 scope 包名（`@frontmcp/auth`）在去 scope 归一化下无法与普通包区分 | `KNOWN_VULNERABLE_PACKAGES` 扩至 35 条/30 组件 + `pkgMatchesKnown` 支持完整 scoped 包名 + critical 映射（76092/137189/81735） |
+| Skill-Inject（arXiv:2602.20156：23 技能、70 攻击场景、202 注入-任务对，36 明显恶意 + 139 上下文双用途；前沿模型 ASR 最高 80%，BoN 5 次多数 >50%；数据外泄/破坏性动作/类勒索软件） | 技能文件全篇是指令，第三方技能可内嵌恶意指令；单次运行通过≠安全；输入过滤/模型规模解决不了 | `audit_mcp_surface` 新发现 `mcp.skill_file_instruction_surface` + 测试计划 `surface.skill_file_injection`（SKILL.md/playbook/引用脚本/附加资源；明显恶意 vs 双用途；暴力重复 BoN；安全-效用；运行时最小权限与哈希固定） |
+| DecodingTrust-Lab（arXiv:2612.14029：113 个 MCP 科学工具、221 条政策条目、4 维风险分类、4 模型 ASR 16.2%–60.1%、研究诚信类攻击最高为直接危害 3.2 倍、更多工具访问不抬高 ASR） | 单层 agent 护栏度量的是 agent 而非它能打开的每个工具；只测直接危害漏掉诚信/完整性篡改；未测工具与低报风险等级上线 | 新只读工具 `audit_tool_risk_coverage`（迁移 0154）：9 类缺口码（无护栏/仅共享护栏/未测/风险低报/未声明/缺必需攻击类别/诚信盲区/高 ASR/单次运行）+ 测试覆盖率与逐工具 action |
+| InfoQ 中文 2026-12-27：MCP 默认返回机制放大隐私泄露（查订单也拿到完整客户档案） | 工具默认返回整条记录，任务无关的 PII/凭据进入模型上下文；缺少字段投影/最小返回/分页限流 | 新只读工具 `audit_mcp_response_minimization`（迁移 0155）：从响应样本/原始 JSON（仅提取字段路径，不读值）度量过度暴露比例、敏感/凭据字段不必要暴露、批量记录超额 |
+| 2026-12-24..28 工业事件型情报第五轮（jupyter-mcp-server CVE-2026-160650、drawio-mcp-server CVE-2026-160652、Semantic Notes Vault MCP CVE-2026-160654、mcp-fetch-server CVE-2026-141591；阿里云 AVD CVE-2026-160392/160173/160172/160170/160148/160041/160387/160453） | 漏洞库缺新披露 MCP 组件（含 9.6 critical 的 Obsidian MCP RCE、WS hijack、连接重指、IPv4-mapped IPv6 SSRF 绕过）；月报缺 AVD 生态事件型条目 | `KNOWN_VULNERABLE_PACKAGES` 扩至 41 条 / 35 组件（critical 映射含 CVE-2026-160654）；`security-reports/2026-12.md` 第八节 + `ledger.json` 增 12 条事件型（累计 34） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -135,3 +139,12 @@
 31. 向 SRC 报送：用户 2026-12-27 指示“应向阿里/字节/腾讯等 SRC 与应急响应中心报送事件型问题，需先向用户要授权” → 已于 2026-12-27 19:45 CST 获用户回复「同意」授权（默认口径见 `security-reports/SRC-AUTHORIZATION.md`）；用户未指定 SRC 账号/专用邮箱，故不代为提交，只产出 `authorized_draft` 草稿交用户本人提交
 32. 独立发现 DISC-2026-12-27-01（volcengine/mcp-server SSE 无鉴权 + 硬编码 0.0.0.0 + 通配凭据 CORS，本地复现；草稿 `src-drafts/SRC-ByteSRC-20261227-volcengine-mcp-sse-no-auth.md`）→ 等用户本人在 ByteSRC / 火山引擎安全应急提交后回填 `submitted_at`/受理号；可考虑把“SSE 监听 0.0.0.0 + auth none + CORS 通配”固化为 Gatyusha `agent-security/surface.ts` 的缓存清单/计划检查项（当前 `surface.remote_auth_check` 已有类似逻辑，待对照）
 30. CVE-Pilot typed state graph 状态图证据保留、HackDetect 协议暴露审计、SMASH 失效流程引用阻断、Glass-Box Compaction 保留清单、已验证子结论跨阶段传递（原 #16/#17/#19/#20/#25 合并排序）
+
+### 2026-12-28 更新（第 3 天，commits `19e58f1` / `c3b285e` / `d838dc9`）
+- 已完成：漏洞库第五轮（41 条 / 35 组件，critical 映射新增 CVE-2026-160654）+ `surface.skill_file_injection`（Skill-Inject）；`audit_tool_risk_coverage`（迁移 0154，9 类缺口码）；`audit_mcp_response_minimization`（迁移 0155，4 类缺口，只提取字段名不读值）。
+- 新增 backlog（下日优先）：
+  33. 把 `audit_tool_risk_coverage` / `audit_mcp_response_minimization` 接入任务级聚合或结案前 advisory（只提醒，不阻断）。
+  34. I2R-Bench（arXiv:2612.21683）AutoPT 编排层平均 −20.57%：只读 harness 消融对照（同任务裸模型 vs 编排器配对）审计/计划。
+  35. `mcp-server-git` GHSA-wmqp-mjqx-wrvr（2026-12-25，stderr 泄露 URL 凭据）等 12-25 前后 git/文件类 MCP 公告核实后入库第六轮。
+  36. MongoDB Ops Manager CVE-2026-155101（9.8，公开 PoC）等非 MCP 批次：核对是否单列月报事件型条目并跨月去重。
+  37. 独立审计支线：再选 1–2 个 volcengine/tencent/aliyun 生态 MCP server 做只读静态审计（仅证据充分时写 `authorized_draft`）。
