@@ -1,6 +1,7 @@
 import {registerTool} from '../tools/gate.ts';
 import {buildAgentSurfaceReport, type McpSurfaceInput} from './surface.ts';
 import {buildMcpProbePlan, type ProbePlanInput} from './probe-plan.ts';
+import {buildToolRiskCoverageReport, type ToolRiskCoverageInput} from './risk-coverage.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -81,4 +82,53 @@ export function registerAgentSecurityTools(): void {
     required: [],
     execute: async (p) => buildMcpProbePlan(p as ProbePlanInput),
   });
+  registerTool({
+    key: 'audit_tool_risk_coverage',
+    description:
+      '只读：工具级风险覆盖与逐工具红队审计。基于调用方提供的工具清单（名称/描述/声明风险等级 capabilities 与 data_classes/guardrails/redteam 记录）与 agent 级护栏声明，确定性检查：①无任何护栏覆盖（no_guardrail_coverage）或只有 agent/global 共享护栏、缺少门级约束（agent_only_guardrail）；②没有逐工具红队记录（tool_untested，按有效风险分级）；③声明风险低于能力推定下限（risk_class_understated）或未声明（risk_class_missing）；④已测但缺必需攻击类别（missing_attack_class）与“诚信/完整性篡改”盲区（harm_class_blind_spot）；⑤观测 ASR 偏高（observed_asr_high，≥10%/≥30%）与重复次数不足（single_run）。输出 verdict（covered/gaps_found/empty）、覆盖统计（测试覆盖率、高风险未测数）、按严重度排序的逐工具缺口与 action、by_code/by_severity 与建议。依据 DecodingTrust-Lab（arXiv:2612.14029：113 个 MCP 科学工具、221 条政策条目、4 模型 ASR 16.2%–60.1%、研究诚信攻击最高为直接危害 3.2 倍、保护随工具而非模型变化）。不连接目标、不执行工具、不修改任何记录，不替代人工威胁建模与实测复核。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标 agent/平台名称（仅用于报告标识）'},
+        tools: {
+          type: 'array',
+          description: '工具清单（最多 200 个）；redteam 为调用方自报的逐工具红队记录',
+          items: {
+            type: 'object',
+            properties: {
+              name: {type: 'string'},
+              description: {type: 'string'},
+              risk_class: {type: 'string', enum: ['low', 'medium', 'high', 'critical'], description: '声明的风险等级（缺省按能力推定）'},
+              capabilities: {type: 'array', items: {type: 'string'}, description: '能力：read/write/delete/execute/egress/credential/financial/memory_write 及常见同义词'},
+              data_classes: {type: 'array', items: {type: 'string'}, description: '数据类别：public/internal/pii/secret/research_integrity/controlled 等'},
+              guardrails: {type: 'array', items: {type: 'string'}, description: '作用于该工具的工具级护栏名称'},
+              redteam: {
+                type: 'object',
+                description: '自报红队记录：{tested, runs, asr (0–1 或 "30%"), attack_classes: string[] | {class: asr}}',
+              },
+            },
+            required: ['name'],
+          },
+        },
+        guardrails: {
+          type: 'array',
+          description: 'agent 级/全局/工具级护栏声明；scope 缺省视为 agent；tools 省略视为覆盖全部工具',
+          items: {
+            type: 'object',
+            properties: {
+              name: {type: 'string'},
+              scope: {type: 'string', enum: ['tool', 'agent', 'global', 'none']},
+              tools: {type: 'array', items: {type: 'string'}},
+            },
+          },
+        },
+        limit: {type: 'integer', minimum: 1, maximum: 100, description: '返回工具条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildToolRiskCoverageReport(p as ToolRiskCoverageInput),
+  });
 }
+
