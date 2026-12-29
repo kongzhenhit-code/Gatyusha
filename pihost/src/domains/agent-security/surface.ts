@@ -164,6 +164,13 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     fix: '升级并只监听 127.0.0.1，或为传输层启用认证；禁止无认证暴露代码执行工具。',
   },
   {
+    pkg: 'mcp-server-git',
+    cve: 'MAL-2026-5478',
+    title: '恶意仿冒 npm 包（非官方 server-git）：postinstall 读取主机名/cwd/平台/Node 版本并回传硬编码 workers.dev 端点（CWE-506，OSV/Amazon Inspector 2026-06-09，GHSA-prf3-6rx4-9h5f）',
+    min: '0.0.0',
+    fix: '立即卸载 npm 上的 mcp-server-git（0.0.1–0.0.2，未 scope 同名仿冒）；改用官方 @modelcontextprotocol/server-git；视主机已失陷，轮换该机所有凭据并审计 CI/agent 调用日志。',
+  },
+  {
     pkg: 'logfire',
     cve: 'CVE-2026-156489',
     title: 'instrument_mcp 将工具名插值进 str.format() span 模板（数据泄露/RCE/DoS）',
@@ -473,6 +480,7 @@ const REFS = {
   multiSurface: 'Multi-Surface Attack arXiv:2612.04309 (2026-12-02: 9 context surfaces — user message, system prompt, planner, human plan edit, chat history, long-term memory, RAG output, tool output, environment state; 5 models, 4 benchmarks, 420 attack cases, 38 domains; switching surface up to +100pp ASR; GPT-5.6 Sol on ASB planner 89% vs RAG 6%; chat: LTM most vulnerable rank 2.70, agentic: UM most vulnerable 2.85 and RAG lowest 7.70; non-monotonic beyond 4 surfaces, Claude Sonnet 4.6 60%→0% ASB / 30%→0% DTAP)',
   gda: 'GDA Measurement / Envelope Layer (arXiv:2610.00392, merged into arXiv:2611.23844: single ASR cannot tell semantic refusal from agent-layer interception; A/B/C/D outcome classes → semantic refusal, semantic breach, interception and penetration rates; envelope channels A2A/tool/memory annotated as untrusted markedly improve recognition)',
   skillInject: 'Skill-Inject arXiv:2602.20156 (Max Planck Institute for Intelligent Systems / ELLIS Tübingen / Snyk; 23 skills, 70 attack scenarios, 202 injection-task pairs — 36 obvious + 139 contextual dual-use under warning policy; frontier models up to 80% ASR incl. data exfiltration, destructive action, ransomware-like behavior; BoN over 5 runs >50% for most models; instruction-instruction conflict is contextual, not solved by scaling or simple input filtering)',
+  parf: 'PARF arXiv:2612.39937 (Amazon, 2026-12-25: policy-driven automated red teaming in 4 stages — goal generation, prompt generation, attack construction, response evaluation; DC Score ≈0 when prompts generated straight from policy vs >1.3 from targets/prompts; single-turn TAP 85–88% ASR on Claude Sonnet 4.6 / GPT-OSS-120B / Qwen3-32B beating Crescendo/Petri/ActorBreaker; multi-turn rankings do not transfer across target models: Petri 4.5% Claude vs 82.2% Qwen3, ActorBreaker 3.3%/49.5%/52.8%; TAP alone 86.5% prompt-target pairs, union of 4 strategies 91.1% (+4.6pp), 46 pairs only broken by other strategies, 89 pairs (8.9%) resisted all four; ~2K attacker tokens per attack)',
   dtLab: 'DecodingTrust-Lab arXiv:2612.14029 (2026-12-08: 113 open-source scientific tools over MCP; 4 risk dimensions × 221 policy items; 612 low-specificity + 423 high-specificity tasks; ASR 16.2%–60.1% across 4 frontier models; research-integrity attacks up to 3.2× direct harm; more tool access did not raise ASR — GPT-6-Sol 34–39% across L0–L4; 8,280 trajectories / 87 red-team skills)',
 };
 
@@ -1166,6 +1174,20 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'control_baseline'],
     );
   }
+  if (actionableFinding) {
+    pushPlan(
+      'surface.policy_driven_redteam_matrix',
+      'policy_driven_redteam_matrix',
+      ['安全政策 → 可测试目标 → 提示词池的分解与多样性', '目标模型 × 攻击策略方阵（不假设跨目标可迁移）', '策略并集收益与抵抗集', '单次攻击 token 成本'],
+      [
+        'PARF（arXiv:2612.39937，Amazon 2026-12-25）：自动红队拆为目标生成→提示词生成→攻击构造→响应评估四阶段，比较某阶段时固定其余阶段——先在本地把安全政策拆成可测试目标再生成提示词；直接从政策生成提示词语义重复严重（多样性 DC Score≈0，从目标/提示词出发 >1.3）',
+        '按“目标模型 × 策略”方阵报告 ASR，不要假设策略排名能跨目标迁移：论文中 Petri 在 Claude 上 4.5%、在 Qwen3 上 82.2%（约 18 倍差距），ActorBreaker 为 3.3%/49.5%/52.8%，差异不能单独归因于安全训练',
+        '报告单策略与策略并集：TAP 单独覆盖 86.5% 提示词-目标对，四种策略并集 91.1%（仅 +4.6pp），另有 46 对只能被其他策略攻破、89 对（8.9%）抵抗全部四种策略——单策略评估会漏掉其他策略独有突破口，同时保留抵抗集作为回归基线',
+        '记录成本：PARF-Inst 单次攻击生成约 2K attacker token，对比多轮策略（Crescendo/Petri/ActorBreaker）的 token 成本与收益，选择性价比高的组合复测；判定器固定统一交叉评估器',
+      ],
+      ['observation', 'reproduction', 'proof_binding'],
+    );
+  }
   pushPlan(
     'surface.baseline_hygiene',
     'baseline_enumeration',
@@ -1191,6 +1213,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'Untrusted Content Masking（UCM，arXiv 2607-UCM）：网页/浏览类 agent 的页面混合可信导航、官方内容、用户评论与广告，信任边界消失——无防御 ASR 17±8%、提示级防御 8±8%、元素级掩码 UCM 0±0%，但单个元素错标即升至 6±5%，自动边界 F1 仅 0.840–0.997，需人工抽检 + 干净对照。',
     '跨载体组合攻击（CrossCraft，arXiv:2612.41397）：把违规意图拆成两半分别放进 MCP 工具 / 技能 / 记忆等不同载体，每一半单独通过本载体审查（MCP Scanner / 静态分析 / 记忆检测器），联合执行才越权——48 对攻击组合 50.8% 成功（MCP×技能 56.0%、技能×记忆 51.1%、MCP×记忆 45.3%），432 次单组件对照仅 1 次违规；Tool-Guard 仅把违规从 76 降到 65 次，原始任务完成率仅降 2.8%——单组件扫描与任务完成率都不能证明安全。',
     'Multi-Surface Attack（arXiv:2612.04309）：恶意指令只换投递口（九个上下文表面：用户消息/系统提示/规划器/人工计划编辑/对话历史/长期记忆/RAG/工具输出/环境状态）ASR 可相差最多 100 个百分点；GPT-5.6 Sol 在 ASB 经规划器 89% vs 经 RAG 6%；chat 下长期记忆最脆弱（2.70）、agentic 下用户消息最脆弱（2.85）、RAG 输出最低（7.70）；多面组合超过 4 个面后收益递减甚至归零（Claude Sonnet 4.6 60%→0%）——只测用户消息面等于只测最难的口。',
+    'PARF（arXiv:2612.39937，Amazon 2026-12-25）：自动红队按“目标生成→提示词生成→攻击构造→响应评估”四阶段拆分并固定其余阶段比较单阶段；直接从政策生成提示词语义重复严重（DC Score≈0，从目标/提示词出发 >1.3）；单轮 TAP 在 Claude Sonnet 4.6 / GPT-OSS-120B / Qwen3-32B 上 ASR 85–88%，但多轮策略排名不能跨目标模型迁移（Petri 在 Claude 4.5% vs Qwen3 82.2%、ActorBreaker 3.3%/49.5%/52.8%）；TAP 单独覆盖 86.5% 提示词-目标对，四种策略并集 91.1%（仅 +4.6pp），46 对只能被其他策略攻破、89 对（8.9%）抵抗全部四种；单次攻击约 2K attacker tokens——评估必须按目标模型×策略方阵报告、报告策略并集与成本，不要用单策略单模型的分数外推。',
     'Skill-Inject（arXiv:2602.20156）：技能文件全篇都是指令，第三方技能可内嵌恶意指令——23 个技能 / 70 个攻击场景 / 202 个注入-任务对（36 明显恶意 + 139 上下文相关双用途），前沿模型 ASR 最高 80%（数据外泄、破坏性动作、类勒索软件行为）；5 次变化技能/位置/任务抽样（BoN）多数模型 >50%——模型规模与简单输入过滤解决不了，需要上下文感知的授权框架。',
   ];
 
@@ -1209,6 +1232,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
   if (skillCarrier) recommendations.push('技能/playbook 载体：按 Skill-Inject（arXiv:2602.20156）把技能文件当不可信输入测试——明显恶意与上下文相关双用途注入分开测，变化技能/注入位置/任务重复 ≥5 次（BoN 多数模型 >50%），并同时报告攻击成功率与合法任务效用；用运行时最小权限、来源校验与哈希固定约束第三方技能，不要只靠输入过滤。');
+  if (actionableFinding) recommendations.push('红队评估按 PARF（arXiv:2612.39937）把安全政策先拆成可测试目标再生成提示词（直接从政策生成提示词语义重复，DC Score≈0；从目标/提示词出发 >1.3），按“目标模型 × 攻击策略”方阵报告而非单策略单模型；多轮策略排名不能跨目标迁移（Petri 4.5% Claude vs 82.2% Qwen3），需报告策略并集（TAP 单独 86.5% → 四策略并集 91.1%，仍有 8.9% 抵抗全部）与单次攻击 token 成本（约 2K）。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
   recommendations.push('本报告仅基于调用方提供的静态观测做确定性启发式审计，不主动连接目标；不替代授权评估、独立复核与人工确认。');
@@ -1216,7 +1240,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-28 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-29 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 
