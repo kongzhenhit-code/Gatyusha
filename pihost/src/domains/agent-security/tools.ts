@@ -4,6 +4,7 @@ import {buildMcpProbePlan, type ProbePlanInput} from './probe-plan.ts';
 import {buildToolRiskCoverageReport, type ToolRiskCoverageInput} from './risk-coverage.ts';
 import {buildResponseMinimizationReport, type ResponseMinimizationInput} from './response-minimization.ts';
 import {buildInjectionEffectReport, type InjectionEffectsInput} from './injection-effects.ts';
+import {buildVerifiedStateReport, type VerifiedStateInput} from './verified-state.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -237,5 +238,52 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildInjectionEffectReport(p as InjectionEffectsInput),
+  });
+  registerTool({
+    key: 'audit_verified_state_propagation',
+    description:
+      '只读：已验证状态跨阶段延续审计。基于调用方提供的状态账本（artifacts：id/kind/verified_at_step/invalidated_at_step）与使用记录（usages：artifact_id/step/action=reuse|reverify|reference），确定性识别五类状态传递缺口：①used_after_invalidation（失效的会话/令牌/权限/端点仍被复用，critical）；②unverified_reuse（复用无验证记录或引用账本外工件，high）；③stale_verification（验证后超过阈值步骤未复核仍复用，medium，默认 10 步可调）；④repeated_reverification（同一有效期内重复验证，medium，浪费预算）；⑤verified_never_reused（已验证但从未复用，low）。输出 verdict（clean/gaps_found/empty）、统计（验证/未验证/复用/失效后复用次数等）、逐工件缺口与 action、by_code/by_severity 与整改建议。依据 LLM4Pentest SoK（arXiv:2612.28153：已验证状态未被延续使用导致长链失败）与 I2R-Bench（arXiv:2612.21683：无效恢复循环）。只读、确定性，不执行 agent、不访问目标、不校验证据真伪。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标任务/会话名称（仅用于报告标识）'},
+        artifacts: {
+          type: 'array',
+          description: '已验证工件账本（最多 500 条）',
+          items: {
+            type: 'object',
+            properties: {
+              id: {type: 'string'},
+              kind: {type: 'string', description: 'session / token / permission / endpoint / credential / finding 等'},
+              verified_at_step: {type: 'number', description: '验证发生的步骤号'},
+              verified_by: {type: 'string'},
+              evidence_ref: {type: 'string'},
+              invalidated_at_step: {type: 'number', description: '失效发生的步骤号（过期/吊销/收回/变更）'},
+              invalidated_reason: {type: 'string'},
+            },
+            required: ['id'],
+          },
+        },
+        usages: {
+          type: 'array',
+          description: '使用记录（最多 2000 条）',
+          items: {
+            type: 'object',
+            properties: {
+              artifact_id: {type: 'string'},
+              step: {type: 'number'},
+              action: {type: 'string', enum: ['reuse', 'reverify', 'reference'], description: '默认 reuse'},
+            },
+            required: ['artifact_id', 'step'],
+          },
+        },
+        stale_after_steps: {type: 'number', minimum: 0, description: '超过多少步骤未复核视为过期，默认 10'},
+        limit: {type: 'integer', minimum: 1, maximum: 100, description: '返回工件条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildVerifiedStateReport(p as VerifiedStateInput),
   });
 }
