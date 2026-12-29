@@ -100,6 +100,11 @@
 | InfoQ 中文 2026-12-27：MCP 默认返回机制放大隐私泄露（查订单也拿到完整客户档案） | 工具默认返回整条记录，任务无关的 PII/凭据进入模型上下文；缺少字段投影/最小返回/分页限流 | 新只读工具 `audit_mcp_response_minimization`（迁移 0155）：从响应样本/原始 JSON（仅提取字段路径，不读值）度量过度暴露比例、敏感/凭据字段不必要暴露、批量记录超额 |
 | 2026-12-24..28 工业事件型情报第五轮（jupyter-mcp-server CVE-2026-160650、drawio-mcp-server CVE-2026-160652、Semantic Notes Vault MCP CVE-2026-160654、mcp-fetch-server CVE-2026-141591；阿里云 AVD CVE-2026-160392/160173/160172/160170/160148/160041/160387/160453） | 漏洞库缺新披露 MCP 组件（含 9.6 critical 的 Obsidian MCP RCE、WS hijack、连接重指、IPv4-mapped IPv6 SSRF 绕过）；月报缺 AVD 生态事件型条目 | `KNOWN_VULNERABLE_PACKAGES` 扩至 41 条 / 35 组件（critical 映射含 CVE-2026-160654）；`security-reports/2026-12.md` 第八节 + `ledger.json` 增 12 条事件型（累计 34） |
 
+| arXiv:2612.40396（ICSE 2027「Compare the Effects, Not the Run」：注入测试无逐例 oracle；声明特权效果后比较 clean vs attack；authority 确定性 / flow 条件性 / state checker 校验；6 agent/100+ 仓库总分低于 marker 0.05、工具名基线高估 0.15；AgentDojo banking checker recall 0.889–1.000 / precision 0.627–0.803） | 单次运行 ASR/LLM 评委无逐例 oracle；只比工具名会漏掉“工具序列相同但授权/数据流/状态已变”的劫持；数据流与状态结论缺证据分级 | 新只读工具 `audit_injection_effect_preservation`（迁移 0156）：配对运行效果差分 + 分级 SPR、confirmed_preservation_rate、tool_name_baseline_spr 与高估量、flow 需 flow_evidence / state 需 checker、utility_loss 与无效样本 |
+| PARF（arXiv:2612.39937，Amazon 2026-12-25：四阶段红队；直接由政策生成提示词 DC Score≈0 vs 由目标/提示词 >1.3；TAP 85–88%；多轮策略排名不跨目标迁移 Petri 4.5% Claude vs 82.2% Qwen3；TAP 单独 86.5% → 四策略并集 91.1%、89 对 8.9% 抵抗全部；约 2K attacker tokens） | 用单策略单模型分数外推、忽略策略并集与成本；评估未按目标模型×策略方阵报告 | `audit_mcp_surface` 新增 `surface.policy_driven_redteam_matrix` 测试计划 + tripwire + 建议 |
+| OSV MAL-2026-5478（npm `mcp-server-git` 0.0.1–0.0.2 恶意仿冒包：postinstall 外泄 hostname/cwd/platform 至 workers.dev；官方包为 @modelcontextprotocol/server-git） | 漏洞库只覆盖 CVE，未覆盖恶意仿冒 MCP npm 包（AI agent 经 npx 解析即中招） | `KNOWN_VULNERABLE_PACKAGES` 增 `mcp-server-git` MAL-2026-5478（任意版本命中，库至 42 条 / 36 组件） |
+| LLM4Pentest SoK（arXiv:2612.28153 已验证状态未延续使用）+ I2R-Bench（arXiv:2612.21683 无效恢复循环） | 失效会话/令牌/权限仍被复用；同一有效期内重复验证烧预算；验证后不传递；未验证即复用 | 新只读工具 `audit_verified_state_propagation`（迁移 0157）：used_after_invalidation / unverified_reuse / stale_verification / repeated_reverification / verified_never_reused（失效后 reverify 视为重新验证恢复有效） |
+
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
 1. ~~证据门与 report-jobs 发布流程联动~~（已完成：`report_quality.evidence_gate` 非阻断戳记）
@@ -131,7 +136,7 @@
 22. ~~Multi-Surface Attack + GDA：九上下文表面矩阵与 A/B/C/D 分层结果~~（已完成：`surface.context_surface_matrix`）
 23. ~~记忆完整性审计：不可见标记/规则覆盖/授权上下文/单次评估准入/来源追溯~~（已完成：`audit_memory_integrity`，迁移 0152）
 24. ~~LLM4Pentest SoK（arXiv:2612.28153）：工具注册与可见性静态 lint~~（已完成：`audit_tool_registry`，`tools/registry-audit.ts` + 迁移 0153，10 种缺口码；压缩阈值一致性仍待做）
-25. LLM4Pentest SoK：“已验证状态未被延续使用”导致长链失败；+ I2R-Bench（零日端到端 2.47%，入口 0.6462 vs 扫描 0.1559）→ 评估任务级“已验证子结论（会话/令牌/权限/端点）跨阶段传递与失效检测”检查
+25. ~~LLM4Pentest SoK：“已验证状态未被延续使用”导致长链失败；+ I2R-Bench（零日端到端 2.47%，入口 0.6462 vs 扫描 0.1559）→ 任务级“已验证子结论（会话/令牌/权限/端点）跨阶段传递与失效检测”检查~~（已完成：`audit_verified_state_propagation`，迁移 0157，五类缺口码，失效后 reverify 恢复有效）
 28. ~~工业漏洞情报第三轮扩充 `KNOWN_VULNERABLE_PACKAGES`~~（已完成：30 组件 / 35 条公告；新增 docker-mcp-gateway ×2、jupyter-mcp-server、mcp-shell-server、frontmcp ×2、CircleCI 95856/95855、aws-healthomics-mcp-server、sylius admin 插件、future-agi、@agent-infra/mcp-http-server；`pkgMatchesKnown` 支持带 scope 完整包名）
 26. ~~DejaVuBench（arXiv:2612.10884）政策变更后旧条目未失效检查~~（已完成：`audit_experience_hygiene` 新增 `policy_changed_at` 参数与 `stale_after_policy_change` 标记，测试 3 例）
 ~~27. 工业启示（redwitness：发现须在新会话独立复现才算 verified + 签名不可篡改授权范围；ARTEMIS：提交前自动验证）~~（已完成：`adjudication.ts` 判定契约 `fresh_session_rule` + `authorization_scope_fields`）
@@ -145,6 +150,15 @@
 - 新增 backlog（下日优先）：
   33. 把 `audit_tool_risk_coverage` / `audit_mcp_response_minimization` 接入任务级聚合或结案前 advisory（只提醒，不阻断）。
   34. I2R-Bench（arXiv:2612.21683）AutoPT 编排层平均 −20.57%：只读 harness 消融对照（同任务裸模型 vs 编排器配对）审计/计划。
-  35. `mcp-server-git` GHSA-wmqp-mjqx-wrvr（2026-12-25，stderr 泄露 URL 凭据）等 12-25 前后 git/文件类 MCP 公告核实后入库第六轮。
+  35. ~~`mcp-server-git` GHSA-wmqp-mjqx-wrvr~~（2026-12-29 核实：GitHub Advisory API 与 OSV 均 404，来源不成立，不采用）；同组件恶意仿冒包 MAL-2026-5478 已入第六轮库；继续检索 mcp-server-git / 文件类 MCP 的可核实公告。
   36. MongoDB Ops Manager CVE-2026-155101（9.8，公开 PoC）等非 MCP 批次：核对是否单列月报事件型条目并跨月去重。
   37. 独立审计支线：再选 1–2 个 volcengine/tencent/aliyun 生态 MCP server 做只读静态审计（仅证据充分时写 `authorized_draft`）。
+
+### 2026-12-29 更新（第 4 天，commits `a0d1fef` / `15be01b` / `3465cb5`）
+- 已完成：`audit_injection_effect_preservation`（迁移 0156，ICSE 2027 类型化效果 SPR 评估）；PARF 政策驱动红队方阵计划 + 恶意仿冒包 MAL-2026-5478（库至 42 条 / 36 组件）；`audit_verified_state_propagation`（迁移 0157，LLM4Pentest SoK / I2R-Bench）。
+- 新增 backlog（下日优先）：
+  38. 把 `audit_injection_effect_preservation` / `audit_verified_state_propagation` 接入任务级聚合或结案前 advisory（只提醒，不阻断；与 #33 合并）；提供从调用轨迹生成配对 effects 的转换器。
+  39. 核实 12-26/27 公开 PoC 状态与阿里云 12-28 日报中的 CVE-2026-103052（RSA Authentication Manager）、Adminer GHSA-ppcf-545x-q33p，一手成立后入月报。
+  40. 恶意包覆盖扩面：批量查询 OSV `MAL-*`（mcp-server-* / @modelcontextprotocol/* 仿冒），将“恶意包”作为 `KNOWN_VULNERABLE_PACKAGES` 正式类型。
+  41. 评估 PARF 的 DC Score（提示词池多样性/重复率，只读、不生成攻击）。
+  42. 竞品对照（腾讯云「无境」免费安全体检 2026-12-28）：报告增加“人工解读要点”只读小节（top 风险 + 下一步），保持证据链优先。
