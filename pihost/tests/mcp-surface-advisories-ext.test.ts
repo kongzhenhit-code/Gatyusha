@@ -60,7 +60,7 @@ test("限制说明反映扩充后的组件/公告数量与日期范围", () => {
   });
   const limit = r.limits.find((l) => l.includes("条公告"))!;
   assert.ok(limit.includes("2026-11-18 至 2026-12-30"));
-  assert.ok(limit.includes("37 个代表性 MCP/Agent 组件（49 条公告）"), limit);
+  assert.ok(limit.includes("48 个代表性 MCP/Agent 组件（64 条公告）"), limit);
 });
 
 test("第二轮扩充：quarkus-mcp-server-http/core（无修复版本仍告警）、argocd-mcp、mcp-remote ×2、litellm 版本边界", () => {
