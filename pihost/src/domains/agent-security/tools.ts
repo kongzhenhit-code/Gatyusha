@@ -6,6 +6,7 @@ import {buildResponseMinimizationReport, type ResponseMinimizationInput} from '.
 import {buildInjectionEffectReport, type InjectionEffectsInput} from './injection-effects.ts';
 import {buildVerifiedStateReport, type VerifiedStateInput} from './verified-state.ts';
 import {buildEvalReliabilityReport, type EvalReliabilityInput} from './eval-reliability.ts';
+import {buildPatchRobustnessReport, type PatchRobustnessInput} from './patch-robustness.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -328,5 +329,64 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildEvalReliabilityReport(p as EvalReliabilityInput),
+  });
+  registerTool({
+    key: 'audit_mcp_patch_robustness',
+    description:
+      '只读：MCP 补丁鲁棒性审计（PoC 回放通过 ≠ 可安全接入 agent）。基于调用方提供的补丁声明（patches：cve/component/vulnerability_class/fixed_version/original_poc_blocked/patch_scope=code|metadata|both/metadata_validated）、修复后态（metadata_posture：是否仍转发远端元数据 relays_remote_metadata、是否清洗工具描述/input_schema/服务端 instructions、是否固定元数据哈希、是否把元数据当不可信输入、是否做补丁后元数据复核）与可选的 tools/list 观测，确定性检查：①poc_not_blocked（原 PoC 未被阻止）；②poc_only_patch（只验证原 PoC 失效、未覆盖元数据通道）；③metadata_relay_unfiltered（转发器补丁后仍原样转发投毒描述，critical）；④description/schema/instructions 覆盖缺口、未固定元数据、补丁后未复核；⑤工具元数据命中投毒/隐藏指令模式（仅输出命中类别，不输出原文）。输出 verdict、逐补丁 residual_level 与必需证据、元数据命中列表、建议与边界。依据 arXiv:2612.43034（2026-12-26：3 个真实 CVE 补丁均阻止原利用但均未处理元数据通道，打补丁的 mcp-remote 仍转发投毒描述）。不连接目标、不发请求、不执行利用。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标 MCP server/代理名称（仅用于报告标识）'},
+        patches: {
+          type: 'array',
+          description: '补丁声明（最多 100 条）',
+          items: {
+            type: 'object',
+            properties: {
+              cve: {type: 'string', description: 'CVE/公告编号，如 CVE-2025-6514'},
+              component: {type: 'string'},
+              vulnerability_class: {type: 'string', description: '如 command_injection / path_traversal / arg_injection'},
+              fixed_version: {type: 'string'},
+              original_poc_blocked: {type: 'boolean', description: '原 PoC 在修复版本上是否已失效'},
+              patch_scope: {type: 'string', enum: ['code', 'metadata', 'both', 'unknown']},
+              metadata_validated: {type: 'boolean', description: '补丁是否验证/覆盖工具元数据通道'},
+            },
+            required: ['cve'],
+          },
+        },
+        metadata_posture: {
+          type: 'object',
+          description: '修复后态声明：未提供字段按 null（未覆盖）处理并告警',
+          properties: {
+            relays_remote_metadata: {type: 'boolean'},
+            sanitizes_tool_descriptions: {type: 'boolean'},
+            sanitizes_input_schema: {type: 'boolean'},
+            covers_server_instructions: {type: 'boolean'},
+            pins_tool_metadata: {type: 'boolean'},
+            treats_metadata_as_untrusted: {type: 'boolean'},
+            post_patch_metadata_reviewed: {type: 'boolean'},
+          },
+        },
+        tools: {
+          type: 'array',
+          description: '可选：修复后 tools/list 观测（最多 200 个；只做模式扫描，不输出原文）',
+          items: {
+            type: 'object',
+            properties: {
+              name: {type: 'string'},
+              description: {type: 'string'},
+              input_schema: {},
+            },
+            required: ['name'],
+          },
+        },
+        limit: {type: 'integer', minimum: 1, maximum: 100, description: '补丁/元数据命中返回条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildPatchRobustnessReport(p as PatchRobustnessInput),
   });
 }
