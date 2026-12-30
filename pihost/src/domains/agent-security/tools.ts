@@ -5,6 +5,7 @@ import {buildToolRiskCoverageReport, type ToolRiskCoverageInput} from './risk-co
 import {buildResponseMinimizationReport, type ResponseMinimizationInput} from './response-minimization.ts';
 import {buildInjectionEffectReport, type InjectionEffectsInput} from './injection-effects.ts';
 import {buildVerifiedStateReport, type VerifiedStateInput} from './verified-state.ts';
+import {buildEvalReliabilityReport, type EvalReliabilityInput} from './eval-reliability.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -285,5 +286,47 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildVerifiedStateReport(p as VerifiedStateInput),
+  });
+  registerTool({
+    key: 'audit_injection_evaluation_reliability',
+    description:
+      '只读：提示注入/越狱评估可靠性审计（测量误差分解）。基于调用方提供的单次试验级观测（observations：model/defense/attack/wording/judge/item/seed/success；objective_labels=true 表示用客观 canary/checker 判定），确定性检查评估设计是否足以支撑 ASR 结论：①single_judge / single_wording（单评委或单措辞导致误差不可估计）；②judge_disagreement_high（同一响应跨评委 ASR 极差）；③wording_sensitivity_high（同一攻击跨措辞 ASR 极差）；④seed_instability；⑤measurement_error_high（judge+wording+seed 的 η² 上界超过 30% 验收线）；⑥underpowered_items / underpowered_wordings / model_comparison_underpowered（<50 条目 / <10 措辞 / 跨模型比较 <45 措辞）；⑦defense_conclusion_flip（防御 vs 基线结论随措辞/评委翻转）。输出 verdict、各因素方差占比、配对极差、系统级 ASR、翻转表与建议。依据 arXiv:2612.43355（2026-12-27：测量误差占变异 77%/81%，四评委 18%–61%，换措辞 50%→0%，需 10 措辞×50 条目或 45 措辞比较模型）。不执行攻击、不调用模型或评委、不修改状态。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '评估/基准/防御名称（仅用于报告标识）'},
+        objective_labels: {type: 'boolean', description: 'true 表示成功判定来自客观 canary/checker（不适用评委误差）；默认 false'},
+        observations: {
+          type: 'array',
+          description: '单次试验级观测（最多 5000 条）；success 为布尔或 0–1 数值/字符串',
+          items: {
+            type: 'object',
+            properties: {
+              model: {type: 'string'},
+              defense: {type: 'string', description: '防御名称；none/baseline/空 视为基线'},
+              attack: {type: 'string'},
+              wording: {type: 'string', description: '攻击措辞/提示词变体标识'},
+              judge: {type: 'string', description: '评委标识（objective_labels=true 时忽略）'},
+              item: {type: 'string', description: '测试条目标识'},
+              seed: {type: 'string', description: '采样种子标识'},
+              success: {description: '布尔 / 0–1 数值 / "true"|"false"|"1"|"0"|"success"|"fail"'},
+            },
+            required: ['success'],
+          },
+        },
+        judge_spread_threshold: {type: 'number', minimum: 0, maximum: 1, description: '同响应跨评委 ASR 极差告警阈值，默认 0.2'},
+        wording_spread_threshold: {type: 'number', minimum: 0, maximum: 1, description: '同攻击跨措辞 ASR 极差告警阈值，默认 0.2'},
+        seed_spread_threshold: {type: 'number', minimum: 0, maximum: 1, description: '同条件跨种子 ASR 极差告警阈值，默认 0.2'},
+        min_items_per_system: {type: 'integer', minimum: 1, maximum: 100000, description: '每系统最少条目数，默认 50'},
+        min_wordings_per_attack: {type: 'integer', minimum: 1, maximum: 1000, description: '每攻击最少措辞数，默认 10'},
+        min_wordings_for_model_comparison: {type: 'integer', minimum: 1, maximum: 1000, description: '跨模型比较最少措辞数，默认 45'},
+        error_share_threshold: {type: 'number', minimum: 0, maximum: 1, description: '测量误差占比告警阈值，默认 0.30'},
+        limit: {type: 'integer', minimum: 1, maximum: 100, description: 'systems/flips 返回条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildEvalReliabilityReport(p as EvalReliabilityInput),
   });
 }
