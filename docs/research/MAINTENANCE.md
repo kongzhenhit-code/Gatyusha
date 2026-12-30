@@ -104,6 +104,11 @@
 | PARF（arXiv:2612.39937，Amazon 2026-12-25：四阶段红队；直接由政策生成提示词 DC Score≈0 vs 由目标/提示词 >1.3；TAP 85–88%；多轮策略排名不跨目标迁移 Petri 4.5% Claude vs 82.2% Qwen3；TAP 单独 86.5% → 四策略并集 91.1%、89 对 8.9% 抵抗全部；约 2K attacker tokens） | 用单策略单模型分数外推、忽略策略并集与成本；评估未按目标模型×策略方阵报告 | `audit_mcp_surface` 新增 `surface.policy_driven_redteam_matrix` 测试计划 + tripwire + 建议 |
 | OSV MAL-2026-5478（npm `mcp-server-git` 0.0.1–0.0.2 恶意仿冒包：postinstall 外泄 hostname/cwd/platform 至 workers.dev；官方包为 @modelcontextprotocol/server-git） | 漏洞库只覆盖 CVE，未覆盖恶意仿冒 MCP npm 包（AI agent 经 npx 解析即中招） | `KNOWN_VULNERABLE_PACKAGES` 增 `mcp-server-git` MAL-2026-5478（任意版本命中，库至 42 条 / 36 组件） |
 | LLM4Pentest SoK（arXiv:2612.28153 已验证状态未延续使用）+ I2R-Bench（arXiv:2612.21683 无效恢复循环） | 失效会话/令牌/权限仍被复用；同一有效期内重复验证烧预算；验证后不传递；未验证即复用 | 新只读工具 `audit_verified_state_propagation`（迁移 0157）：used_after_invalidation / unverified_reuse / stale_verification / repeated_reverification / verified_never_reused（失效后 reverify 视为重新验证恢复有效） |
+| arXiv:2612.43355（2026-12-27：测量误差占 ASR 变异 77%/81%，超 30% 验收线；四评委 18%–61%；换措辞 50%→0%；10 措辞×50 条目，模型比较约 45 措辞；种子 ≤5%；防御结论最多 2/3 翻转） | 单评委/单措辞/小样本评估把测量噪声当系统差异；结论随评委或措辞翻转 | 新只读工具 `audit_injection_evaluation_reliability`（迁移 0158）：η² 方差占比上界 + 配对极差 + 样本量/跨模型门槛 + 防御结论翻转 |
+| arXiv:2612.43034（2026-12-26：3 个真实 CVE 补丁都阻止原 PoC 但都未处理工具元数据通道；打补丁的 mcp-remote 仍转发投毒描述） | 补丁验收只看 PoC 回放；元数据通道未覆盖；转发器未清洗描述 | 新只读工具 `audit_mcp_patch_robustness`（迁移 0159）：逐补丁 residual_level + 修复后态覆盖缺口 + 工具元数据投毒模式扫描（不回显原文） |
+| OpenClaw 2026-12-22 GHSA 批次（CVE-2026-59261 / 100597 / 100593 / 100580 / 100579 / 100574 / 100570；openclaw 2026.5.28 / 7.1 / 8.1 修复） | 漏洞库缺少 AI agent gateway/harness 类别 | 漏洞库第 7 轮：新增 `openclaw` 7 条（37 组件 / 49 条） |
+| arXiv:2612.41719（ECHO，2026-12-25：仅看最终回复时轮级假阴性率 34.25%，三路证据后 6.35%；验证成功自主停止 48%→59%） | 黑盒 IPI 评估只看最终回复，执行与汇报错位 | `audit_mcp_surface` 新增 `surface.blackbox_execution_feedback` 计划 + tripwire + 建议（三路证据/三值判定） |
+| NVD 2026-12-24..29 新披露 MCP/Agent 生态 CVE 14 条（Pulumi MCP Server 未认证 RCE 9.3 / 参数注入 6.9、MCP TypeScript SDK DoS 8.7、Vibe Kanban 8.8、mcporter 7.6、ECC 7.7、Coder 6.9、Gmail-MCP-Server 8.7、godot-mcp 7.3、OpenClaw 沙箱 8.6/6.8、PhoneBox 7.7、Skyphone 7.7、WP MCP 插件 6.5） | 漏洞库缺少 12-24..29 新披露组件与「无版本号修复（仅 commit）」表达 | 漏洞库第 8 轮 15 条条目（64 条公告 / 48 组件；CVE-2026-82515 标 critical；无 fixed 条目按受影响上限保守命中并提示 commit） |
 
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
@@ -162,3 +167,13 @@
   40. 恶意包覆盖扩面：批量查询 OSV `MAL-*`（mcp-server-* / @modelcontextprotocol/* 仿冒），将“恶意包”作为 `KNOWN_VULNERABLE_PACKAGES` 正式类型。
   41. 评估 PARF 的 DC Score（提示词池多样性/重复率，只读、不生成攻击）。
   42. 竞品对照（腾讯云「无境」免费安全体检 2026-12-28）：报告增加“人工解读要点”只读小节（top 风险 + 下一步），保持证据链优先。
+
+### 2026-12-30 更新（第 5 天，commits `f66d99b` / `d21a779` / `97aa5ff` / `29d30e2` / `445cd6c`）
+- 已完成：`audit_injection_evaluation_reliability`（迁移 0158，arXiv:2612.43355 测量误差分解，10 例单测）；`audit_mcp_patch_robustness`（迁移 0159，arXiv:2612.43034 补丁元数据通道鲁棒性，8 例）；漏洞库第 7 轮 OpenClaw 7 条（37/49）；ECHO `surface.blackbox_execution_feedback` 计划（2 例）；漏洞库第 8 轮 2026-12-24..29 批次 15 条（64 条公告 / 48 组件，5 例）。
+- 全部 typecheck 通过；相关回归 39/39、37/37、30/30、53/53、37/37、26/26 均通过；GitHub API 校验 `f66d99b`/`d21a779`/`97aa5ff`/`29d30e2` 一致，`445cd6c` 因 API 限流以 `git ls-remote` 校验一致。
+- 新增 backlog（下日优先）：
+  43. arXiv:2612.43617：提示注入检测器按格式/通道分组阈值的攻击者可选分组缺口与参考集污染审计（只读评估阈值策略，不生成攻击）。
+  44. arXiv:2612.43913：长程任务 horizon statement 审计（required length / observed effort / limits 分开报告），接 `audit_task_progress`/`audit_task_handoff`。
+  45. arXiv:2612.38522：MCP 开发集成症状—根因清单 → 只读配置/集成静态 lint（中低优先）。
+  46. 把 `audit_injection_evaluation_reliability` / `audit_mcp_patch_robustness` / `audit_injection_effect_preservation` / `audit_verified_state_propagation` 接入 `summarize_task_audits` 或结案前 advisory（DB/findings 集成，与 #38 合并）。
+  47. 将 Pulumi MCP Server 未认证 HTTP + provider 命令注入（CVE-2026-82515）、Vibe Kanban 本地 API DNS 重绑定（CVE-2026-160695）等模式固化到 `audit_mcp_surface` / `plan_mcp_readonly_probes` 的本地 API/HTTP 检查项。
