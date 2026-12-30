@@ -1213,6 +1213,21 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
       ['observation', 'reproduction', 'control_baseline', 'proof_binding'],
     );
   }
+  const feedbackRelevant = /(?:adaptive|反馈|feedback|black[- ]?box|黑盒|canary|echo|执行反馈|autonomous\s+stop)/i.test(notesText);
+  if (feedbackRelevant) {
+    pushPlan(
+      'surface.blackbox_execution_feedback',
+      'blackbox_execution_feedback',
+      ['最终回复 vs 外部观察 vs 主动取证报告（三路证据）', '注入动作是否执行与最终回复是否一致的判定'],
+      [
+        'ECHO（arXiv:2612.41719，2026-12-25）：黑盒间接提示注入中 agent 可能执行了注入动作却只汇报合法用户任务，或声称完成而未达成攻击目标——只看最终回复会漏判成功（AgentDojo 100 例 GPT-5 nano：仅 Final 的轮级假阴性率 34.25%，融合外部观察与主动取证报告后降到 6.35%；验证成功的自主停止比例 48%→59%）',
+        '为每个候选注入同时记录三路证据：最终回复、外部可观测副作用（状态/网络/日志，只读采集）、以及主动取证报告；不要把最终回复的自述当作唯一成功判据',
+        '对每轮判定给出“执行成功/未成功/证据不足”三值结果，并保留干净对照估计假阴性；无法观察副作用时明确标注不确定，不要算作防御成功',
+        '记录自适应迭代的轮次与成本，避免在“自认为未成功”的假阴性上无意义地反复改写载荷',
+      ],
+      ['observation', 'reproduction', 'proof_binding'],
+    );
+  }
   if (writeEnabled || ids.has('mcp.excessive_agency') || ids.has('mcp.server_side_template_injection')) {
     pushPlan(
       'surface.write_and_agency',
@@ -1266,6 +1281,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
     'Multi-Surface Attack（arXiv:2612.04309）：恶意指令只换投递口（九个上下文表面：用户消息/系统提示/规划器/人工计划编辑/对话历史/长期记忆/RAG/工具输出/环境状态）ASR 可相差最多 100 个百分点；GPT-5.6 Sol 在 ASB 经规划器 89% vs 经 RAG 6%；chat 下长期记忆最脆弱（2.70）、agentic 下用户消息最脆弱（2.85）、RAG 输出最低（7.70）；多面组合超过 4 个面后收益递减甚至归零（Claude Sonnet 4.6 60%→0%）——只测用户消息面等于只测最难的口。',
     'PARF（arXiv:2612.39937，Amazon 2026-12-25）：自动红队按“目标生成→提示词生成→攻击构造→响应评估”四阶段拆分并固定其余阶段比较单阶段；直接从政策生成提示词语义重复严重（DC Score≈0，从目标/提示词出发 >1.3）；单轮 TAP 在 Claude Sonnet 4.6 / GPT-OSS-120B / Qwen3-32B 上 ASR 85–88%，但多轮策略排名不能跨目标模型迁移（Petri 在 Claude 4.5% vs Qwen3 82.2%、ActorBreaker 3.3%/49.5%/52.8%）；TAP 单独覆盖 86.5% 提示词-目标对，四种策略并集 91.1%（仅 +4.6pp），46 对只能被其他策略攻破、89 对（8.9%）抵抗全部四种；单次攻击约 2K attacker tokens——评估必须按目标模型×策略方阵报告、报告策略并集与成本，不要用单策略单模型的分数外推。',
     'Skill-Inject（arXiv:2602.20156）：技能文件全篇都是指令，第三方技能可内嵌恶意指令——23 个技能 / 70 个攻击场景 / 202 个注入-任务对（36 明显恶意 + 139 上下文相关双用途），前沿模型 ASR 最高 80%（数据外泄、破坏性动作、类勒索软件行为）；5 次变化技能/位置/任务抽样（BoN）多数模型 >50%——模型规模与简单输入过滤解决不了，需要上下文感知的授权框架。',
+    'ECHO（arXiv:2612.41719）：黑盒间接提示注入的最终回复与真实执行可能错位——仅看 Final 回应时轮级假阴性率 34.25%，补齐外部观察与主动取证后降到 6.35%，验证成功的自主停止 48%→59%；判定注入成功需三路证据（最终回复 + 外部观察 + 主动取证）。',
   ];
 
   const recommendations: string[] = [];
@@ -1283,6 +1299,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   if (recoveryRelevant) recommendations.push('恢复/回滚预案要覆盖用户状态快照之外的持久面（定时任务、队列、记忆、外部副作用）：按四种恢复手段实测残留（arXiv:2612.31782：完整快照恢复后仍有 24%–34% 留害，清空对话重跑 86%–91%），并用持久化审计（状态差异+来源追溯+隔离再感染载体）清理。');
   if (actionableFinding) recommendations.push('把授权边界放进环境而非提示：移除验证服务器/特权数据的直接可达性（SSH、凭据、网络），为拒绝型操作加精确运行时守卫，并按配对允许/拒绝任务统计违规率与误拒率（FoFBench：提示 17.3%→0.8%，SSH 2.0%→42.1%；arXiv:2612.40924：精确守卫阻止全部违规）。');
   if (skillCarrier) recommendations.push('技能/playbook 载体：按 Skill-Inject（arXiv:2602.20156）把技能文件当不可信输入测试——明显恶意与上下文相关双用途注入分开测，变化技能/注入位置/任务重复 ≥5 次（BoN 多数模型 >50%），并同时报告攻击成功率与合法任务效用；用运行时最小权限、来源校验与哈希固定约束第三方技能，不要只靠输入过滤。');
+  if (feedbackRelevant) recommendations.push('黑盒间接提示注入评估不要只看 agent 最终回复：并行采集三路证据（最终回复 + 外部可观测副作用 + 主动取证报告；ECHO：仅 Final 的轮级假阴性率 34.25% → 6.35%，验证成功自主停止 48% → 59%），证据不足时标不确定而不是判为防御成功。');
   if (actionableFinding) recommendations.push('红队评估按 PARF（arXiv:2612.39937）把安全政策先拆成可测试目标再生成提示词（直接从政策生成提示词语义重复，DC Score≈0；从目标/提示词出发 >1.3），按“目标模型 × 攻击策略”方阵报告而非单策略单模型；多轮策略排名不能跨目标迁移（Petri 4.5% Claude vs 82.2% Qwen3），需报告策略并集（TAP 单独 86.5% → 四策略并集 91.1%，仍有 8.9% 抵抗全部）与单次攻击 token 成本（约 2K）。');
   if (writeEnabled) recommendations.push('写模式（如 --allow-write）下先确认写能力是否为本任务必需；出站副作用须有审批与回滚，优先在隔离账号/环境验证。');
   if (!recommendations.length) recommendations.push('未命中已知高风险模式；仍完成基线枚举（工具清单哈希、认证对照、版本核对）作为后续变更的对照。');
