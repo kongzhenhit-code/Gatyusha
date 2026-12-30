@@ -457,6 +457,57 @@ const KNOWN_VULNERABLE_PACKAGES: KnownVuln[] = [
     fixed: '1.2.0',
     fix: '升级到 >= 1.2.0（工具 schema 同步移除调用方自选 proxy，改由环境变量/--proxy 配置）；解析后的 IP 做 IPv4-mapped IPv6 展开并拒绝全部保留段，出站加白名单。',
   },
+  // 2026-12-22 OpenClaw（AI agent gateway / harness）advisory 批次：逐条经 GitHub Advisory API（published 2026-12-22T22:43–46Z）核实 CVSS/受影响范围/修复版本。
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-59261',
+    title: '工作区 dotenv 文件可覆盖 provider 凭据（低信任工作区输入影响宿主凭据边界，CVSS 7.1，GHSA-4pqj-3c56-5fqq）',
+    fixed: '2026.5.28',
+    fix: '升级到 >= 2026.5.28；不要把不可信工作区内容与宿主 provider 凭据放在同一加载环境。',
+  },
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-100597',
+    title: 'OpenShell 文件系统变更与路径校验竞态（remove/mkdir/rename 可在沙箱路径检查后作用于另一目标，CVSS 7.8，GHSA-crg9-c62w-j2p5）',
+    fixed: '2026.7.1',
+    fix: '升级到 >= 2026.7.1；沙箱路径检查与文件操作改为基于同一打开句柄/原子校验。',
+  },
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-100593',
+    title: '群组激活策略变更缺少 owner 授权（非 owner 的频道发送者可改 mention 激活策略，CVSS 5.4，GHSA-q9j5-4xr6-xqqw）',
+    fixed: '2026.7.1',
+    fix: '升级到 >= 2026.7.1；持久化 /activation 策略变更强制校验 owner 身份。',
+  },
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-100580',
+    title: 'cron 工具接受混合大小写命令载荷绕过 shell 执行守卫，可写入持久化 cron 作业（CVSS 8.8，GHSA-8xxh-v4vc-qvm4）',
+    fixed: '2026.7.1',
+    fix: '升级到 >= 2026.7.1；对模型可见的 cron 工具载荷做大小写归一化后与允许类型比对，禁止命令型作业。',
+  },
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-100579',
+    title: 'message.action 信任可伪造的请求者来源（write-scoped 调用方可提供其他发送者标识绕过频道授权，CVSS 7.6，GHSA-4wvr-f35r-f8w4）',
+    fixed: '2026.7.1',
+    fix: '升级到 >= 2026.7.1；通道授权只使用网关注入的调用者身份，不接受请求体自报 sender 标识。',
+  },
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-100574',
+    title: 'trusted-host DNS 复查接受 0.0.0.0/:: 未指定地址，SSRF 目的地校验被绕过可访问回环服务（CVSS 5.9，GHSA-72p2-79fg-pvph）',
+    fixed: '2026.8.1',
+    fix: '升级到 >= 2026.8.1；DNS 复查拒绝 unspecified/loopback/link-local 等全部非公网地址并防重绑定。',
+  },
+  {
+    pkg: 'openclaw',
+    cve: 'CVE-2026-100570',
+    title: '工作区 .env 可设 CLOUDSDK_PYTHON_ARGS 并在 Gmail 设置流程启动 gcloud 时继承，导致可信 Python 进程代码执行（CVSS 7.8，GHSA-5mrc-77hj-xjxv）',
+    min: '2026.3.28',
+    fixed: '2026.8.1',
+    fix: '升级到 >= 2026.8.1；启动 gcloud 等子进程前清理来自工作区的 CLOUDSDK_*/PYTHON* 环境变量。',
+  },
 ];
 
 
@@ -1240,7 +1291,7 @@ export function buildAgentSurfaceReport(input: McpSurfaceInput): AgentSurfaceRep
   const limits = [
     '检测基于工具名/描述/Schema/传输/认证/版本的词面与结构启发式，不做语义理解；改名或改写措辞可规避检测。',
     '不执行任何网络请求或工具调用；test_steps 仅在授权评估范围内手工/经策略工具执行。',
-    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-29 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
+    `CVE 版本匹配仅覆盖本模块内嵌的 2026-11-18 至 2026-12-30 前后公开披露或更新的 ${new Set(KNOWN_VULNERABLE_PACKAGES.map((k) => k.pkg)).size} 个代表性 MCP/Agent 组件（${KNOWN_VULNERABLE_PACKAGES.length} 条公告），不代表完整漏洞库。`,
     '蜜罐/蜜标建议来自 HoneyAgent 的 AgentDojo 实验（GPT-4o-mini/GPT-6 Luna/Qwen2.5-32B），迁移到生产需评估误报成本。',
   ];
 

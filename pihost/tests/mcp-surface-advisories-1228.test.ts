@@ -52,12 +52,12 @@ test("已知漏洞库第五轮：mcp-fetch-server CVE-2026-141591（1.1.0–<1.2
   assert.ok(matchKnownVulnerablePackages({"@yawlabs/fetch-mcp": "0.7.0"}).some((x) => x.cve === "CVE-2026-159632"));
 });
 
-test("limits 反映第六轮扩充后的统计（36 组件 / 42 条公告，含恶意仿冒包）与日期窗口", () => {
+test("limits 反映第六轮扩充后的统计（37 组件 / 49 条公告，含恶意仿冒包）与日期窗口", () => {
   const r = buildAgentSurfaceReport({
     target: "x",
     transport: "stdio",
     auth: "none",
     tools: [{name: "get_status", description: "Returns server status", annotations: {readOnlyHint: true}}],
   });
-  assert.ok(r.limits.some((l) => l.includes("2026-11-18 至 2026-12-29") && l.includes("36 个代表性 MCP/Agent 组件（42 条公告）")));
+  assert.ok(r.limits.some((l) => l.includes("2026-11-18 至 2026-12-30") && l.includes("37 个代表性 MCP/Agent 组件（49 条公告）")));
 });
