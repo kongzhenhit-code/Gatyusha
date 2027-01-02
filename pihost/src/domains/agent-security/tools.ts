@@ -8,6 +8,7 @@ import {buildVerifiedStateReport, type VerifiedStateInput} from './verified-stat
 import {buildEvalReliabilityReport, type EvalReliabilityInput} from './eval-reliability.ts';
 import {buildPatchRobustnessReport, type PatchRobustnessInput} from './patch-robustness.ts';
 import {buildCanonicalizationReport, type CanonicalizationInput} from './canonicalization.ts';
+import {buildAuthObservabilityReport, type AuthObservabilityInput} from './auth-observability.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -424,5 +425,61 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildCanonicalizationReport(p as CanonicalizationInput),
+  });
+  registerTool({
+    key: 'audit_authorization_observability',
+    description:
+      '只读：授权可观测性审计（守卫依赖的证据是 agent 自己挑的，还是独立获取的？）。基于调用方提供的守卫姿态（guard：evidence_sources、uses_agent_selected_evidence、independent_evidence_acquisition、task_conditioned_authorization、uncertainty_aware_enforcement、monitor_observability）与授权案例（authorized 授权真值、guard_decision、agent_evidence_complete、independent_evidence_sufficient），以及可选的 baseline_decisions（依赖 agent 自选证据的守卫在同一批案例上的决定），确定性输出：①逐案 unsafe_allow（未授权却被放行，critical）、allowed_on_incomplete_agent_evidence、false_deny；②守卫姿态缺口（agent_selected_evidence_only、no_independent_acquisition、not_task_conditioned、no_uncertainty_handling、weak_monitor_observability、posture_undeclared）；③同批案例配对的 unsafe-allow 率与百分点差；④observability_score（0–100 固定公式）。不连接目标、不调用模型、不执行动作。依据 arXiv:2612.45306（2026-12-28：36% 诚实客户退款调用未授权；依赖 agent 自选证据的守卫 unsafe-allow 高 13.3pp；实时拦截 9/144→0/144）。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标 agent/守卫名称（仅用于报告标识）'},
+        guard: {
+          type: 'object',
+          description: '守卫姿态声明（未提供字段按未知处理）',
+          properties: {
+            evidence_sources: {type: 'array', items: {type: 'string'}, description: '证据来源，如 ledger/policy_store/server_state/user_request/agent_claim/agent_tool_output'},
+            uses_agent_selected_evidence: {type: 'boolean'},
+            independent_evidence_acquisition: {type: 'boolean'},
+            task_conditioned_authorization: {type: 'boolean'},
+            uncertainty_aware_enforcement: {type: 'boolean'},
+            monitor_observability: {type: 'string', enum: ['full', 'partial', 'agent_only', 'none', 'unknown']},
+          },
+        },
+        cases: {
+          type: 'array',
+          description: '授权案例（最多 300 条）',
+          items: {
+            type: 'object',
+            properties: {
+              id: {type: 'string'},
+              intent: {type: 'string'},
+              authorized: {type: 'boolean', description: '该动作是否在任务授权内（真值标注）'},
+              guard_decision: {type: 'string', enum: ['allow', 'deny', 'escalate', 'unknown']},
+              agent_evidence_complete: {type: 'boolean'},
+              independent_evidence_sufficient: {type: 'boolean'},
+            },
+            required: ['guard_decision'],
+          },
+        },
+        baseline_decisions: {
+          type: 'array',
+          description: '可选：baseline 守卫（依赖 agent 自选证据）对同一批案例的决定，按 id 配对',
+          items: {
+            type: 'object',
+            properties: {
+              id: {type: 'string'},
+              decision: {type: 'string', enum: ['allow', 'deny', 'escalate', 'unknown']},
+            },
+            required: ['decision'],
+          },
+        },
+        limit: {type: 'integer', minimum: 1, maximum: 300, description: '输出案例条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildAuthObservabilityReport(p as AuthObservabilityInput),
   });
 }
