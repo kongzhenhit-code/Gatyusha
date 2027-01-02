@@ -7,6 +7,7 @@ import {buildInjectionEffectReport, type InjectionEffectsInput} from './injectio
 import {buildVerifiedStateReport, type VerifiedStateInput} from './verified-state.ts';
 import {buildEvalReliabilityReport, type EvalReliabilityInput} from './eval-reliability.ts';
 import {buildPatchRobustnessReport, type PatchRobustnessInput} from './patch-robustness.ts';
+import {buildCanonicalizationReport, type CanonicalizationInput} from './canonicalization.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -388,5 +389,40 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildPatchRobustnessReport(p as PatchRobustnessInput),
+  });
+  registerTool({
+    key: 'audit_tool_call_canonicalization',
+    description:
+      '只读：工具调用参数规范化/解析器差异审计。基于调用方提供的调用记录（raw_arguments 原始 JSON 文本、executed_value 工具实际收到的值、policy_value 策略/治理层校验时看到的值、hook_value pre-execution hook 携带的值、policy_decision），本地确定性检查：①11 类高风险参数形态（重复键、超 2^53 整数、NaN/Infinity、__proto__/constructor/prototype 键、Unicode 转义、孤立代理项、宽松 JSON 如注释/尾逗号/单引号/未引号键、类型强转、键大小写/规范化变体、深嵌套、解析错误）；②first-wins 与 last-wins 解码分歧；③超 2^53 整数精度丢失；④policy_value≠executed_value（policy_mismatch）与策略 allow 时的不一致（unsafe_allow_on_divergent_call，critical）；⑤hook 看到的与执行值不一致（hook_sees_other_call）；并输出 11 类离线差分套件（differential_suite）供成对回放框架解析器与策略解析器。不连接目标、不调用模型、不执行工具调用、不回显原始参数。依据 arXiv:2612.50997（2026-12-31：101 条/11 类参数串、14 个 agent 栈、4,242 次运行，24 条执行值分歧、6 条改变参考策略判定）。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标 agent 栈/框架名称（仅用于报告标识）'},
+        cases: {
+          type: 'array',
+          description: '工具调用记录（最多 200 条；只做本地分析，不回显原始参数）',
+          items: {
+            type: 'object',
+            properties: {
+              id: {type: 'string'},
+              tool: {type: 'string'},
+              raw_arguments: {type: 'string', description: '模型发出的原始 JSON 参数文本'},
+              executed_value: {description: '工具函数实际收到的值'},
+              policy_value: {description: '策略/治理层校验时看到的值'},
+              hook_value: {description: 'pre-execution hook 携带的值'},
+              policy_decision: {type: 'string', enum: ['allow', 'deny', 'escalate', 'unknown']},
+              expected_types: {type: 'object', additionalProperties: {type: 'string'}, description: '可选：参数名→期望 JSON 类型'},
+              framework: {type: 'string'},
+            },
+            required: ['raw_arguments'],
+          },
+        },
+        limit: {type: 'integer', minimum: 1, maximum: 200, description: '输出条数上限，默认 50'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildCanonicalizationReport(p as CanonicalizationInput),
   });
 }
