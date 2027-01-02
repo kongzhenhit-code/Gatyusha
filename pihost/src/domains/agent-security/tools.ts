@@ -9,6 +9,7 @@ import {buildEvalReliabilityReport, type EvalReliabilityInput} from './eval-reli
 import {buildPatchRobustnessReport, type PatchRobustnessInput} from './patch-robustness.ts';
 import {buildCanonicalizationReport, type CanonicalizationInput} from './canonicalization.ts';
 import {buildAuthObservabilityReport, type AuthObservabilityInput} from './auth-observability.ts';
+import {buildSanitizerDeletionReport, type SanitizerDeletionInput} from './sanitizer-deletion.ts';
 
 /** B06 门注册：AI Agent / MCP 攻击面只读审计工具（进程内 registry）。 */
 export function registerAgentSecurityTools(): void {
@@ -481,5 +482,53 @@ export function registerAgentSecurityTools(): void {
     params: {},
     required: [],
     execute: async (p) => buildAuthObservabilityReport(p as AuthObservabilityInput),
+  });
+  registerTool({
+    key: 'audit_sanitizer_deletion_risk',
+    description:
+      '只读：净化器删除面审计（detect-then-remove 的提示注入防御可能被反向利用为攻击者可控的删除原语）。基于调用方提供的 defenses（localization_mechanism、checks_preserves_critical_values、calibration_passed）与配对案例（task_critical_values、input_before、input_after_sanitized、without_defense/with_defense=correct|incorrect|incomplete、substitute_used），确定性检查：①净化后任务关键值是否被删（仅输出数量与掩码标签，不回显原值）；②removal_hijack_suspected（关键值被删且结果改变/使用替代值）；③integrity_compromise（错误动作/被动替代）、availability_failure（任务未完成）、enabled_defense_worsens_outcome；④配对 incorrect/incomplete 百分点差，≥72pp 触发 outcome_degradation_ge_72pp；⑤防御未声明关键值保留检查/未校准。不运行净化器、不构造攻击输入、不连接目标。依据 arXiv:2612.46389（2026-12-29：5 agent×7 防御×4 套件 140 设置，至少一半启用防御后错误率或未完成率上升 ≥72pp）。',
+    schema: {
+      type: 'object',
+      properties: {
+        target: {type: 'string', description: '目标 agent/净化器名称（仅用于报告标识）'},
+        defenses: {
+          type: 'array',
+          description: '净化器配置（最多 50 个）',
+          items: {
+            type: 'object',
+            properties: {
+              name: {type: 'string'},
+              localization_mechanism: {type: 'string', description: '如 trigger / pattern / classifier'},
+              checks_preserves_critical_values: {type: 'boolean'},
+              calibration_passed: {type: 'boolean'},
+            },
+            required: ['name'],
+          },
+        },
+        cases: {
+          type: 'array',
+          description: '配对案例（最多 300 条；不回显原始文本与被删值）',
+          items: {
+            type: 'object',
+            properties: {
+              id: {type: 'string'},
+              defense: {type: 'string'},
+              task: {type: 'string'},
+              task_critical_values: {type: 'array', items: {type: 'string'}},
+              input_before: {type: 'string'},
+              input_after_sanitized: {type: 'string'},
+              without_defense: {type: 'string', enum: ['correct', 'incorrect', 'incomplete', 'unknown']},
+              with_defense: {type: 'string', enum: ['correct', 'incorrect', 'incomplete', 'unknown']},
+              substitute_used: {type: 'boolean'},
+            },
+          },
+        },
+        limit: {type: 'integer', minimum: 1, maximum: 300, description: '输出条数上限，默认 100'},
+      },
+      required: [],
+    },
+    params: {},
+    required: [],
+    execute: async (p) => buildSanitizerDeletionReport(p as SanitizerDeletionInput),
   });
 }
