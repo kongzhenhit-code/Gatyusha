@@ -110,6 +110,11 @@
 | arXiv:2612.41719（ECHO，2026-12-25：仅看最终回复时轮级假阴性率 34.25%，三路证据后 6.35%；验证成功自主停止 48%→59%） | 黑盒 IPI 评估只看最终回复，执行与汇报错位 | `audit_mcp_surface` 新增 `surface.blackbox_execution_feedback` 计划 + tripwire + 建议（三路证据/三值判定） |
 | NVD 2026-12-24..29 新披露 MCP/Agent 生态 CVE 14 条（Pulumi MCP Server 未认证 RCE 9.3 / 参数注入 6.9、MCP TypeScript SDK DoS 8.7、Vibe Kanban 8.8、mcporter 7.6、ECC 7.7、Coder 6.9、Gmail-MCP-Server 8.7、godot-mcp 7.3、OpenClaw 沙箱 8.6/6.8、PhoneBox 7.7、Skyphone 7.7、WP MCP 插件 6.5） | 漏洞库缺少 12-24..29 新披露组件与「无版本号修复（仅 commit）」表达 | 漏洞库第 8 轮 15 条条目（64 条公告 / 48 组件；CVE-2026-82515 标 critical；无 fixed 条目按受影响上限保守命中并提示 commit） |
 
+| arXiv:2612.50997（Two Parsers, One Tool Call，2026-12-31：101 条/11 类参数串 × 14 个 agent 栈 4,242 次运行；框架接受 36–75 条、24 条执行值分歧、6 条改变参考策略判定；14 个 hook 位置 502/746 与执行值一致） | 策略层与执行层各自解码同一 JSON 参数串；重复键/大整数/原型键/宽松 JSON 等导致策略评估的不是实际执行的调用；hook 看到的是另一次调用 | 新只读工具 `audit_tool_call_canonicalization`（迁移 0160，`canonicalization.ts`）：11 类形态 + first/last-wins 分歧 + 精度丢失 + policy/executed/hook 差分 + `unsafe_allow_on_divergent_call`（critical）+ 11 类离线 `differential_suite`；不回显原始参数 |
+| arXiv:2612.45306（Don't Let the Agent Choose the Evidence / AgentBounds，2026-12-28：诚实客户退款 36% 未授权；依赖 agent 自选证据的守卫 unsafe-allow 高 13.3pp/286 对首次意图；实时 9/144 vs 0/144） | 守卫依赖 agent 选择/呈现的证据；能力允许≠任务授权；证据不可观测时正确执行逻辑仍放行越权动作 | 新只读工具 `audit_authorization_observability`（迁移 0161，`auth-observability.ts`）：守卫姿态缺口 + 逐案 unsafe_allow/false_deny/证据不完整放行 + 配对 baseline delta_pp + `observability_score` |
+| arXiv:2612.46389（Delete-to-Deceive，2026-12-29：5 agent × 7 防御 × 4 AgentDojo 套件 140 设置，至少一半启用防御后错误动作率或未完成率上升 ≥72pp） | detect-then-remove 净化器把任务关键值与触发器一起删掉，成为攻击者可控删除原语（完整性破坏或可用性失败） | 新只读工具 `audit_sanitizer_deletion_risk`（迁移 0162，`sanitizer-deletion.ts`）：before/after 关键值删除（掩码不回显）+ with/without 配对 + incorrect/incomplete 百分点差 + 72pp 告警 + `removal_hijack_suspected` |
+| NVD 2026-12-28..2027-01-02 新披露 AI/Agent/MCP CVE（Data-Analysis-Agent 163973、AgentBox 163684、StarRocks 163493、Guaardvark 163464、Kilo CLI 163694、MCP Registry 163682/162304、MCPHub 162657、Hermes 162417、JiuwenBox 162065、Langroid 161362、Cua 161349/161350、Magic Cloud MCP 160676）+ OSV MAL-2026-22491（@ironwallet/mcp-server）+ ProjectDiscovery CI 事件 | 漏洞库缺 2026-12-28 之后披露的组件与“无修复版本”表达；月报跨月需新台账 | 漏洞库第 9 轮 10 条（74 条公告 / 57 组件 / 71 唯一 CVE/MAL）；月报 `security-reports/2027-01.md` + `ledger.json`（16 条，12 月台账归档 `ledger-2026-12.json`） |
+
 ## 5. 当前 backlog（按价值 × 可落地性，每天重排）
 
 1. ~~证据门与 report-jobs 发布流程联动~~（已完成：`report_quality.evidence_gate` 非阻断戳记）
@@ -177,3 +182,14 @@
   45. arXiv:2612.38522：MCP 开发集成症状—根因清单 → 只读配置/集成静态 lint（中低优先）。
   46. 把 `audit_injection_evaluation_reliability` / `audit_mcp_patch_robustness` / `audit_injection_effect_preservation` / `audit_verified_state_propagation` 接入 `summarize_task_audits` 或结案前 advisory（DB/findings 集成，与 #38 合并）。
   47. 将 Pulumi MCP Server 未认证 HTTP + provider 命令注入（CVE-2026-82515）、Vibe Kanban 本地 API DNS 重绑定（CVE-2026-160695）等模式固化到 `audit_mcp_surface` / `plan_mcp_readonly_probes` 的本地 API/HTTP 检查项。
+
+### 2027-01-02 更新（第 7 天，commits `a4afdd3` / `d180cf9` / `c9c0894` / `2498029`）
+- 已完成：`audit_tool_call_canonicalization`（迁移 0160，arXiv:2612.50997，6 例单测）；`audit_authorization_observability`（迁移 0161，arXiv:2612.45306，5 例）；`audit_sanitizer_deletion_risk`（迁移 0162，arXiv:2612.46389，5 例）；漏洞库第 9 轮 10 条（74 条公告 / 57 组件 / 71 唯一 CVE/MAL，3 例单测）。回归 61/61、21/21；typecheck 通过；4 个 commit 均推送 fork main 并经 GitHub API 校验 `2498029` 一致。
+- 安全月报：`security-reports/2027-01.md` 16 条（Critical 4 / High 10 / Medium 2；15 条 NVD 一手核实 CVE + 2 条事件型：ProjectDiscovery CI 供应链、@ironwallet/mcp-server MAL-2026-22491；含 1 条无修复 JiuwenBox）；12 月台账归档 `ledger-2026-12.json`。无新独立发现/新 SRC 报送（SUB-2026-12-27-01 仍 `authorized_draft`）。
+- 新增 backlog（下日优先）：
+  48. arXiv:2612.44870 Read-Only Is Not Safe：只读 planner→云端 executor handoff 隔离与 provenance 审计（凭据路径可读、two-stage 委派风险放大）。
+  49. arXiv:2612.46914 MnemBound：`audit_memory_integrity` 增组合回忆租户边界检查（片段级溯源有效但组合事件跨记录/跨租户）。
+  50. arXiv:2612.49931 StrayKeys：凭据披露反事实翻转对一致性审计（披露/扣留配对 + 纠正披露后新增扣留错误）。
+  51. arXiv:2612.46434 MCP-TRIDENT / MCP-RepoCVE（129 CVE/114 版本对）：按 MCP capability 的仓库自适应审计清单与修复版本对照计划。
+  52. 把 `audit_tool_call_canonicalization` / `audit_authorization_observability` / `audit_sanitizer_deletion_risk` 接入 `summarize_task_audits` 或结案前 advisory（只提醒；与 #38/#46 合并）。
+  53. 月报待核实条目：CVE-2026-161954（Cua read_result）、CVE-2026-161556（Multica Desktop webSecurity 禁用）、CVE-2026-162076（Rasa）、CVE-2026-162051（NocoBase plugin-ai）；观察 UI-TARS CVE-2026-81735 是否进入 CISA KEV（已在 12 月计数，不重复）。
